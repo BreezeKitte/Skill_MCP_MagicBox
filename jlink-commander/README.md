@@ -44,7 +44,7 @@ cp jlink-commander/examples/jlink-commander.mcp.json "$HOME/.workbuddy/Jlink-Com
 
 ---
 
-## 工具清单（17 个）
+## 工具清单（21 个）
 
 | 工具 | 碰真机？ | 作用 |
 |---|---|---|
@@ -65,6 +65,20 @@ cp jlink-commander/examples/jlink-commander.mcp.json "$HOME/.workbuddy/Jlink-Com
 | `jlink_reset` | 是 | `connect → r → [g]` 复位；`reset_after=true` 释放内核跑起来 |
 | `jlink_resume` | 是 | `connect → g` 释放内核，电机恢复运行 |
 | `jlink_read_fault_registers` | 是 | 读并解码 CFSR/HFSR/DFSR/MMFAR/BFAR，定位 HardFault/总线/MemManage 根因；默认 NoHalt |
+| `jlink_session_open` | 是 | **持久会话·开**：常驻 JLink.exe（伪终端）→ connect →(g)。整个调试只 connect 这一次 |
+| `jlink_session_exec` | 是 | **持久会话·执行**：同一条连接里跑任意命令，**不再复位** |
+| `jlink_session_status` | 否 | **持久会话·状态**：存活时长 / 已执行命令数 / 最后一条命令 |
+| `jlink_session_close` | 是 | **持久会话·关**：(可选 g) → q → 终止；安全停机传 `resume=false` |
+
+> **持久会话解决什么问题**：Commander 的 `connect` 默认 reset type = NORMAL，必发
+> `AIRCR.SYSRESETREQ` 整片复位（实测 `RCM_SSRS` 0x82→0x482），于是"每观测一次就重启一次"。
+> 而"跳过复位"已实机证伪（会让固件从 halt 打断的脏状态恢复 → LOCKUP，`SSRS=0x200`）。
+> 正解是**一次 connect 的常驻会话**：会话内 14 条命令 / 7.1 秒，`wRotElActual` 在变
+> （活的运行数据）、`appState` 恒 5(RUN)、`permFaults` 恒 0、`SSRS` 三次恒 `0x482`（零复位）。
+>
+> **离线依赖自举**：`vendor/` 随包携带 `pywinpty`（cp310/311/312/313）+ `pyelftools`，
+> 启动时 `bootstrap.ensure_deps()` 按当前解释器版本装进 `.deps/py3XX/`（不污染系统 Python、
+> 不需管理员、不需联网），pip 不可用时回退直接解压 wheel。换台电脑即可用。
 
 > 内存读写宽度命令（`mem8/mem16/mem32`、`w1/w2/w8`）与 `savebin/verifybin/erase/
 > ShowHWStatus/regs` 的精确语法见 `references/jlink_reference.md` §6（均取自 JLink.exe V9.88

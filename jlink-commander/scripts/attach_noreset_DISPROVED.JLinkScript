@@ -1,0 +1,42 @@
+/*********************************************************************
+* J-Link Script File —— attach 不复位（S32K144 台架专用）
+*
+* 用途
+*   J-Link Commander 的 `connect` 默认 reset type = NORMAL，会执行
+*   AIRCR.SYSRESETREQ 把目标芯片整片复位。对"观察正在运行的固件"
+*   是致命的：状态机回到 init、电机停机、所有 RAM 观测值被重新初始化。
+*
+* 一手依据（SEGGER kb "J-Link Reset Strategies", Device-specific reset 节）
+*   "If a custom ResetTarget() is implemented by the user, the script file
+*    function determines whether or not to honor the reset type selection
+*    (normal, reset pin, etc.)."
+*   ⇒ 自定义 ResetTarget() 后，是否复位完全由脚本决定；空实现 = 不复位。
+*
+* 实测证据（2026-11-16 02:2x，J-Link Ultra V7 / DLL V9.88 / S32K144）
+*   不带本脚本：connect 输出
+*       Reset type: NORMAL
+*       Reset: Halt core after reset via DEMCR.VC_CORERESET.
+*       Reset: Reset device via AIRCR.SYSRESETREQ.
+*       复位源寄存器 RCM_SSRS(0x4007F018) = 0x00000482
+*         = SPOR(0x80 上电) + SSW(0x400 软件复位=SysResetReq) + SLVD(0x2)
+*   带本脚本  ：connect 输出
+*       ResetTarget() start
+*       ResetTarget(): skipped by bench script (attach without reset)
+*       ResetTarget() end - Took 1us
+*       Device specific reset executed.
+*       （无 SYSRESETREQ 行）
+*
+* 加载方式
+*   JLink.exe -JLinkScriptFile <本文件> -CommandFile <cmd.jlink>
+*   注意：-NoReset 不是合法参数（V9.88 会报 Unknown command line option）。
+*
+* 副作用与边界
+*   1. connect 仍会 halt 内核（DHCSR C_HALT），只是不再复位。halt 期间
+*      电机控制 ISR 停摆，PDB 可能报 SEQERR（见 B22）。所以采样仍要用
+*      `mem ... NoHalt`，并在需要连续运行时尽快 `g` 恢复。
+*   2. 若目标已跑飞/进入非法时钟配置，不复位可能连不上——此时应主动用
+*      `r`（Reset）或去掉本脚本，不要把它当成"永远不用复位"。
+*********************************************************************/
+void ResetTarget(void) {
+  JLINK_SYS_Report("ResetTarget(): skipped by bench script (attach without reset)");
+}

@@ -1,0 +1,8 @@
+# 运行时离线安装的依赖（bootstrap.py 按 Python 版本自动生成，勿入库）
+.deps/
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+# 本地临时
+*.log

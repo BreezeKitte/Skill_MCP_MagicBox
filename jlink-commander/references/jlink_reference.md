@@ -36,11 +36,24 @@ CLI 选项（命令行，非交互）：`-CommandFile`、`-ExitOnError`、`-noha
 
 ## 2. 铁律与结论（已证，禁止重犯）
 
-### B20 — connect 复位冲掉独立 w4
-`connect` 触发 `AIRCR.SYSRESETREQ`，.data 段重载。若先 `connect` 写 RAM 再 `q`，下一次
-`connect`（采样时）会把刚写的配置冲掉。**结论**：写 RAM + 读回 + 采样必须放在**同一个**
-Commander 会话：`connect → g → Sleep → w4 → mem → g → q`（`build_write_ram_script` 已固化）。
-在线单变量 A/B（`jlink_nohalt_sample` 的 `writes`）同理插在 connect 之后、采样之前。
+### B20 — connect 必发 SysResetReq；跨调用观测请用持久会话
+`connect` 的默认 reset type 是 **NORMAL**（J-Link 官方默认），连接过程会打印：
+`Reset: Reset device via AIRCR.SYSRESETREQ.`，导致 `.data` 段重载、状态机回 init、电机停机。
+硬件侧实证（S32K144）：`RCM_SSRS(0x4007F018)` 被置上 `SSW(0x400)` 位，由 `0x82`(POR+LVD)
+变为 `0x482`(POR+LVD+SW)；写 1 清后再 `connect` 又变回 `0x482`。
+
+**结论**
+- 写 RAM + 读回 + 采样必须放在**同一个** Commander 会话（`build_write_ram_script` 已固化）。
+- 需要**跨工具调用**连续观测（读一次 → 判断 → 再读）时，用 `jlink_session_*` 持久会话（见 B27）：
+  一次 `connect` 建立常驻进程，之后所有读写走同一条连接，**不再复位**。
+- ⚠ **不要试图"跳过复位"**：实测给 J-Link 挂空 `ResetTarget()` 脚本确实能让 connect 不发
+  `SYSRESETREQ`（`ResetTarget() end - Took 1us`），但随后 `g` 恢复运行 **800ms 内目标 LOCKUP**
+  （`SSRS=0x200`、`benchTel` 全 0、固件卡死）。原因：connect 的 halt 把固件打断在任意位置，
+  复位正是为了给它一个确定起点（`VC_CORERESET` 停在复位向量第一条指令之前）。
+  跳过复位 = 让固件从脏状态恢复 → fault → LOCKUP。
+  对照：默认复位 `connect → g`，`SSRS` 保持 0，`appState=5 (RUN)`、`wAct=209.29`，
+  3000/5000/7000ms 三次采样全 RUN 且 `permFaults=0`。
+  该脚本仅作证伪留档：`scripts/attach_noreset_DISPROVED.JLinkScript`（勿用于运行态观测）。
 
 ### B22 — halt 致 PDB SEQERR 伪影（最贵的一条）
 `h` 只冻结 Cortex-M 内核，**FTM/PDB/ADC 等外设照常运行**。电机控制 ISR 活跃时 halt，
@@ -61,6 +74,26 @@ Commander 会话：`connect → g → Sleep → w4 → mem → g → q`（`build
 - 采样必须 `--no-halt`（即 Commander 的 `NoHalt` 后缀），GDB 全禁。
 - stale 数据：动完电源/烧录后的第一读可能处于过渡态，至少重读一次确认
   （MCP 侧：单次工具调用内即完成 写→读 同会话，天然规避）。
+
+### B27 — 持久会话（ConPTY）是"不复位观测"的唯一正解
+- **不能用管道**：`JLink.exe` 是控制台程序，stdout 重定向到 pipe 时 CRT 转全缓冲。
+  实测 `subprocess.Popen(stdout=PIPE)` 下 banner 长度恒为 **0**（一个字节都拿不到），退出才 flush。
+  必须给它伪终端：`pywinpty` 的 `PtyProcess.spawn([exe], dimensions=(rows, cols))`，
+  实测 `device/si/speed/connect/g/mem` 每条命令都即时返回并回到 `J-Link>` 提示符。
+- **不能靠 `RSetType` 跨进程**：`RSetType <n>` 只对当前进程后续命令生效，且 V9.88 实测
+  `SetResetBeforeConnect` / `SetResetAfterConnect` / `SetResetType` / `SetRestartOnClose`
+  **全部 `Unknown command`**；命令表里只有 `RSetType`（`Rst`）、`Reset`（`R`）、`ResetX`（`RX`）。
+  命令行 `-NoReset` 也是 `Unknown command line option`。
+- **工具**：`jlink_session_open`（device/si/speed/connect/(go)）→ `jlink_session_exec`（任意命令序列）
+  → `jlink_session_status` → `jlink_session_close`。同步靠"读到 `J-Link>` 提示符"，读线程 + 队列
+  避免阻塞；ANSI 光标序列与命令回显统一清洗。
+- **实测（2026-11-16 03:0x，v2.0.0 2Sh 固件 / 12V 空载）**：
+  ① 一次 `connect` 后会话持续 9.5s 跑 14 条命令，`RCM_SSRS` 三次采样**恒为 `0x482`**
+     （只有那一次 connect 的 SW 位，无新增复位）。
+  ② 在**同一会话**内写 `switchFaultClear` → `appState` 1→2 (ready)；写 `switchAppOnOff`
+     → 尝试启动；全程 5 次 `SSRS` 采样**一字未变** ⇒ 清错/启动/观测全程零复位。
+- **边界**：会话占用物理探针，期间不要调用其它一次性 `jlink_*` 工具（各自 spawn 新进程会抢不到
+  探针）；MCP server 重启后会话丢失，`jlink_session_status` 会如实报告 `alive=false`，需重新 open。
 
 ---
 

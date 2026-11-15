@@ -10,14 +10,20 @@
                         jlink_write_ram / jlink_read_memory / jlink_save_memory /
                         jlink_verify_flash / jlink_erase_flash / jlink_hw_status /
                         jlink_read_registers
+  · 持久会话（一次 connect，反复读写不复位）：jlink_session_open / _exec /
+                        _status / _close
   · 内存读写支持宽度：读 mem8/mem16/mem32（width 8/16/32）；写 w1/w2/w4/w8（width 1/2/4/8）。
 
 铁律（违反会读出假数据甚至误判固件故障，见 references/jlink_reference.md）：
-  B20  connect 复位芯片 → 写 RAM 与采样必须在同一 Commander 会话（见 jlink_write_ram）。
+  B20  Commander 的 connect 默认 reset type=NORMAL，必发 AIRCR.SYSRESETREQ 整片复位
+       → 写 RAM 与采样必须在同一会话；要跨工具调用连续观测请用 jlink_session_*
+       （一次 connect 的常驻会话）。不要试图"跳过复位"——已实机证伪：跳过复位后
+       halt 把固件打断在脏状态，恢复运行即 LOCKUP（RCM_SSRS=0x200）。
   B22  电机控制 ISR 活跃时 halt 会触发 PDB SEQERR 伪影 → 稳态采样默认 NoHalt，绝不 halt。
   全程只用 Commander，禁用 J-Link GDB。
 """
 import os
+import re
 import sys
 import json
 import struct
@@ -25,6 +31,14 @@ import tempfile
 import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# 离线依赖自举：vendor/*.whl → <skill>/.deps → sys.path。
+# 必须在 import session（会 import winpty）之前执行；失败不致命，
+# 只是持久会话不可用，其余 jlink_* 工具照常工作。
+from jlink_commander.bootstrap import ensure_deps as _ensure_deps
+_DEPS_REPORT = _ensure_deps()
+
+from jlink_commander import session as jl_session
 from jlink_commander import (
     resolve_exe, run_script, build_connect_lines,
     build_nohalt_sample_script, build_write_ram_script, build_flash_script,
@@ -329,9 +343,19 @@ def t_verify_flash(args):
         script = build_verify_hex_script(records, device, iface, speed)
         out = run_script(args.get("jlink_exe"), script, timeout=int(args.get("timeout", 600)))
         results = compare_hex(out, records)
-        all_ok = all(r["match"] for r in results)
-        return {"file": fpath, "records": len(results), "all_match": all_ok,
-                "results": results, "output": out}
+        bad = [r for r in results if not r["match"]]
+        all_ok = not bad
+        # ⚠ 默认只回摘要。2436 条逐记录 + 原始脚本输出会把响应撑到 61.9 万字符，
+        # 直接超过调用方 token 上限（2026-11-16 实测）。需要全量明细请传 verbose=true。
+        resp = {"file": fpath, "records": len(results), "all_match": all_ok,
+                "mismatch_count": len(bad),
+                "first_mismatches": bad[:10]}
+        if args.get("verbose"):
+            resp["results"] = results
+            resp["output"] = out
+        else:
+            resp["output_tail"] = out[-800:]
+        return resp
     else:
         raise ValueError("仅支持 .bin 或 .hex 校验")
 
@@ -352,14 +376,24 @@ def t_erase_flash(args):
 
 def t_hw_status(args):
     """ShowHWStatus：读 J-Link 硬件状态，重点是 VTref（目标供电电压）与 ITarget。
-    无需目标板供电即可运行（probe 在 USB 上即可），适合台架动作前的电源预检。"""
-    lines = build_connect_lines(args.get("device", "S32K144"),
-                                str(args.get("iface", "1")),
-                                int(args.get("speed", 4000)))
-    lines += ["ShowHWStatus", "q"]
+    只连 probe、**不发 connect**——目标断电时 VTref 读到 0.000V 正是"上电前预检"
+    想要的答案。2026-11-16 验证发现：原来复用了 build_connect_lines()（含 connect），
+    电源关着就报 `Target voltage too low / Could not connect`，与该工具的用途直接矛盾。"""
+    lines = [
+        "device %s" % args.get("device", "S32K144"),
+        "si %s" % str(args.get("iface", "1")),
+        "speed %d" % int(args.get("speed", 4000)),
+        "ShowHWStatus",
+        "q",
+    ]
     out = run_script(args.get("jlink_exe"), "\n".join(lines) + "\n",
                      timeout=int(args.get("timeout", 60)))
-    return {"output": out}
+    # 顺手把 VTref 抠出来，方便调用方直接判"目标是否已供电"
+    m = re.search(r"VTref\s*=\s*([0-9.]+)\s*V", out)
+    vtref = float(m.group(1)) if m else None
+    return {"vtref_v": vtref,
+            "target_powered": (vtref is not None and vtref > 1.0),
+            "output": out}
 
 
 def t_read_registers(args):
@@ -516,10 +550,13 @@ TOOLS = [
          "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
          "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}}}},
     {"name": "jlink_verify_flash",
-     "description": "R6 读回校验：.bin 用 verifybin 校验；.hex 解析后逐记录回读比对（all_match）。烧录后必做。碰真机。",
+     "description": "R6 读回校验：.bin 用 verifybin 校验；.hex 解析后逐记录回读比对（all_match）。烧录后必做。"
+                    "默认只返回摘要（records/all_match/mismatch_count/first_mismatches），"
+                    "因为全量明细可达数十万字符；要完整 results 与原始输出请传 verbose=true。碰真机。",
      "inputSchema": {"type": "object", "properties": {
          "file": {"type": "string", "description": ".bin 或 .hex 文件路径"},
          "addr": {"type": "string", "description": ".bin 校验起始地址（默认 0）"},
+         "verbose": {"type": "boolean", "description": "true=返回全部逐记录结果与原始输出（体积大）"},
          "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
          "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}}}},
     {"name": "jlink_erase_flash",
@@ -561,7 +598,127 @@ TOOLS = [
          "halt": {"type": "boolean", "description": "true=先 halt 再读(精确快照)"},
          "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
          "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}, "dry": {"type": "boolean"}}}},
+    {"name": "jlink_session_open",
+     "description": "【持久会话·开】启动常驻 JLink.exe（ConPTY 后端）→ device/si/speed → connect →（go 时）g。"
+                    "整个调试过程只 connect 这一次，之后用 jlink_session_exec 反复读写都不会再复位——这是观察运行中固件的唯一正确姿势。"
+                    "注意：connect 自身按 J-Link 默认 reset type NORMAL 会复位目标一次，这是必要且正确的起点（VC_CORERESET 停在复位向量第一条指令前）；"
+                    "试图跳过复位会因 halt 把固件打断在脏状态、恢复后 LOCKUP（已实机证伪，见 attach_noreset_DISPROVED.JLinkScript）。"
+                    "会话占用探针期间，其它 jlink_* 一次性工具会抢不到探针（它们各自 spawn 新进程），不要混用。碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "session_id": {"type": "string", "description": "会话名（默认 default）"},
+         "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
+         "go": {"type": "boolean", "description": "connect 后发 g 释放内核（默认 true）"},
+         "connect_timeout": {"type": "number", "description": "connect 超时秒（默认 40）"},
+         "cwd": {"type": "string", "description": "JLink.exe 工作目录（默认系统临时目录）"},
+         "jlink_exe": {"type": "string"}}}},
+    {"name": "jlink_session_exec",
+     "description": "【持久会话·执行】在同一条已建立的连接里按序执行命令，返回每条输出；不触发 connect，故不复位。"
+                    "常用：`mem 0x20000064,20 NoHalt`（不 halt 读内存，B22）、`w4 addr,val`、`Sleep 500`、`g`、`h`、`Regs`、`RSetType 0`。碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "commands": {"type": "array", "items": {"type": "string"},
+                      "description": "Commander 命令列表，按序执行"},
+         "session_id": {"type": "string"},
+         "timeout": {"type": "number", "description": "单条命令超时秒（默认 25）"}}}},
+    {"name": "jlink_session_status",
+     "description": "【持久会话·状态】报告会话是否存活、存活秒数、已执行命令数、最后一条命令。不传 session_id 则列出全部会话。不碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "session_id": {"type": "string"}}}},
+    {"name": "jlink_session_close",
+     "description": "【持久会话·关】（可选）g 释放内核 → q → 终止进程。resume=True(默认) 会让固件继续跑（电机可能转动）；"
+                    "要安全停机应传 resume=false，或先断电源再关会话。碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "session_id": {"type": "string"},
+         "resume": {"type": "boolean", "description": "关闭前发 g 释放内核（默认 true）"}}}},
 ]
+
+# --------------------------------------------------------------------------
+# 持久会话（完整因果链见 jlink_commander/session.py 顶部注释）
+# 核心事实：Commander 的 connect 默认 reset type=NORMAL，必发 AIRCR.SYSRESETREQ。
+# 复位本身是对的（给固件确定起点）；错的是"每次观测都 connect 一次"。
+# 跳过复位反而让 halt 打断的脏状态恢复 → LOCKUP（已实机证伪）。
+# 正解：一次 connect 的常驻会话。
+# --------------------------------------------------------------------------
+def t_session_open(args):
+    """open：启常驻 JLink.exe（ConPTY）→ device/si/speed → connect → (go 时) g。"""
+    sid = args.get("session_id") or "default"
+    old = jl_session.get(sid)
+    if old is not None:
+        raise RuntimeError(
+            "会话 %r 已存在（存活 %ss，已执行 %d 条命令）。"
+            "先 jlink_session_close，或换一个 session_id。"
+            % (sid, old.age_s(), old.cmd_count))
+    exe = resolve_exe(args.get("jlink_exe"))
+    device = args.get("device", "S32K144")
+    iface = str(args.get("iface", "1"))
+    speed = int(args.get("speed", 4000))
+    go = args.get("go", True)
+    steps = []
+    sess = jl_session.JLinkSession(exe, cwd=args.get("cwd"))
+    try:
+        for cmd in ("device %s" % device, "si %s" % iface, "speed %d" % speed):
+            steps.append({"cmd": cmd, "out": sess.send(cmd, timeout=15)})
+        steps.append({"cmd": "connect",
+                      "out": sess.send("connect",
+                                       timeout=float(args.get("connect_timeout", 40)))})
+        if go:
+            steps.append({"cmd": "g", "out": sess.send("g", timeout=10)})
+    except Exception:
+        try:
+            sess.close(resume_cpu=False)
+        except Exception:
+            pass
+        raise
+    jl_session.put(sid, sess)
+    return {"session_id": sid, "exe": exe, "device": device,
+            "iface": iface, "speed": speed, "go": bool(go),
+            "steps": steps,
+            "note": "connect 已执行一次（J-Link 默认 reset type NORMAL，会复位目标）。"
+                    "此后同一会话内的读写不再触发 connect，故不再复位。"}
+
+
+def t_session_exec(args):
+    """exec：在已建立的连接里按序执行命令，返回每条输出（不再复位）。"""
+    sid = args.get("session_id") or "default"
+    sess = jl_session.get(sid)
+    if sess is None:
+        raise RuntimeError("会话 %r 不存在或已结束。先 jlink_session_open。" % sid)
+    cmds = args.get("commands") or []
+    if isinstance(cmds, str):
+        cmds = [c for c in cmds.splitlines() if c.strip()]
+    timeout = float(args.get("timeout", 25))
+    results = []
+    for c in cmds:
+        results.append({"cmd": c, "out": sess.send(c, timeout=timeout)})
+    return {"session_id": sid, "age_s": sess.age_s(),
+            "cmds_total": sess.cmd_count, "results": results}
+
+
+def t_session_status(args):
+    """status：报告会话存活情况（不碰真机）。"""
+    sid = args.get("session_id")
+    if sid:
+        s = jl_session.get(sid)
+        if s is None:
+            return {"session_id": sid, "alive": False,
+                    "note": "不存在或已结束（MCP 重启后需重新 open）"}
+        return {"session_id": sid, "alive": True, "age_s": s.age_s(),
+                "cmds": s.cmd_count, "exe": s.exe,
+                "last": (s.history[-1] if s.history else None)}
+    alls = jl_session.list_sessions()
+    return {"sessions": alls, "count": len(alls)}
+
+
+def t_session_close(args):
+    """close：(可选 g) → q → 终止进程。"""
+    sid = args.get("session_id") or "default"
+    s = jl_session.get(sid)
+    if s is None:
+        return {"session_id": sid, "closed": False, "note": "会话不存在或已结束"}
+    resume = args.get("resume", True)
+    note = s.close(resume_cpu=resume)
+    jl_session.drop(sid)
+    return {"session_id": sid, "closed": True, "resume_cpu": bool(resume), "note": note}
+
 
 DISPATCH = {
     "jlink_selftest": t_selftest,
@@ -581,6 +738,10 @@ DISPATCH = {
     "jlink_halt": t_halt,
     "jlink_resume": t_resume,
     "jlink_read_fault_registers": t_read_fault_registers,
+    "jlink_session_open": t_session_open,
+    "jlink_session_exec": t_session_exec,
+    "jlink_session_status": t_session_status,
+    "jlink_session_close": t_session_close,
 }
 
 
@@ -620,7 +781,7 @@ def handle_message(msg):
         return _make_result(rid, {
             "protocolVersion": params.get("protocolVersion") or "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "Jlink-Commander", "version": "1.2.0"}})
+            "serverInfo": {"name": "Jlink-Commander", "version": "1.4.0"}})
     if method == "notifications/initialized":
         return None
     if method == "ping":

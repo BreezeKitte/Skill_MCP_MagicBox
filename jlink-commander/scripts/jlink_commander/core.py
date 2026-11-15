@@ -147,12 +147,26 @@ def parse_mem32_output(text):
 
 
 def assemble_region(rows, region_addr, region_len):
-    """把落在 [region_addr, region_addr+len) 内的所有行按地址拼接成连续字节。"""
+    """把落在 [region_addr, region_addr+len) 内的行按地址拼成连续字节。
+
+    两个必须的防护（2026-11-16 实机踩到，表现为 all_match 全面误报）：
+      ① **同地址去重，取最后一次**。多次 mem 读取会在同一地址留下"尾巴行"
+         （上一条读 0x16 字节产生 addr+0x10 的 6 字节尾巴，下一条又从 addr+0x10
+         开始读）。若把两条都拼上，就会把旧尾巴塞到新数据前面 → 从 offset 6 起错位。
+      ② **地址必须连续**。遇到跳变立即停，绝不把不连续的两段拼在一起，
+         否则会把别的区域数据当成这一段的后续字节，产生"数据错"的假象。
+    """
     rel = [(a, b) for a, b in rows if region_addr <= a < region_addr + region_len]
-    rel.sort(key=lambda x: x[0])
+    latest = {}
+    for a, b in rel:
+        latest[a] = b                      # 同地址保留最后一次读取
     buf = bytearray()
-    for _a, b in rel:
-        buf += b
+    expect = region_addr
+    for a in sorted(latest):
+        if a != expect:
+            break                          # 地址不连续 → 停
+        buf += latest[a]
+        expect += len(latest[a])
     return bytes(buf[:region_len])
 
 
@@ -236,7 +250,9 @@ def build_nohalt_sample_script(regions, device="S32K144", iface="1", speed=4000,
         # NoHalt：内核持续运行，经 AHB-AP 读 live RAM。
         suffix = " NoHalt" if no_halt else ""
         for _name, a, ln in regions:
-            lines.append(f"mem 0x{a:08X},{ln}{suffix}")
+            # mem 的 <NumBytes> 是十六进制，必须用 {ln:X}，否则多读出的"尾巴行"
+            # 会在同地址与下一条重复（详见 assemble_region 的防护说明）。
+            lines.append(f"mem 0x{a:08X},{ln:X}{suffix}")
     lines.append("q")
     return "\n".join(lines) + "\n"
 
@@ -265,7 +281,7 @@ def build_read_memory_script(addr, length, width=8, no_halt=True,
     cmd = READ_CMD[width]
     suffix = " NoHalt" if no_halt else ""
     lines = build_connect_lines(device, iface, speed)
-    lines += ["g", "Sleep 100", f"{cmd} 0x{addr:08X},{count}{suffix}"]
+    lines += ["g", "Sleep 100", f"{cmd} 0x{addr:08X},{count:X}{suffix}"]
     # NoHalt 读取后内核仍在跑，末尾 g 会报 "CPU is not halted"；仅 halt 模式需 g 释放。
     if not no_halt:
         lines.append("g")
@@ -336,9 +352,13 @@ def decode_fault_registers(cfsr, hfsr, dfsr, mmfar, bfar):
 def build_savebin_script(addr, length, out_path, device="S32K144",
                          iface="1", speed=4000):
     """savebin：把目标内存区间存成二进制文件（离线分析 / Flash 备份）。
-    语法 SaveBin <filename>, <addr>, <NumBytes>。"""
+    语法 SaveBin <filename>, <addr>, <NumBytes>。
+
+    ⚠ <NumBytes> 按**十六进制**解析（2026-11-16 实测：传 64 却写出 100 字节 = 0x64）。
+    故这里用 `{length:X}`；调用方传十进制长度即可，文件大小与预期一致。
+    """
     lines = build_connect_lines(device, iface, speed)
-    lines += ["g", f"savebin {out_path}, 0x{addr:08X}, {length}", "q"]
+    lines += ["g", f"savebin {out_path}, 0x{addr:08X}, {length:X}", "q"]
     return "\n".join(lines) + "\n"
 
 
@@ -460,11 +480,17 @@ def parse_intel_hex(path):
 
 
 def build_verify_hex_script(records, device="S32K144", iface="1", speed=4000):
-    """一次会话读回所有 HEX 记录区间，便于逐条比对（R6 读回校验）。"""
+    """一次会话读回所有 HEX 记录区间，便于逐条比对（R6 读回校验）。
+
+    ⚠ `mem` 的 <NumBytes> 是**十六进制**（Commander 语法）。这里必须用 `{n:X}` 输出，
+    否则 16 字节会被读成 0x16=22 字节、多出 6 字节尾巴行，下一条记录拼装时把
+    旧尾巴拼到新数据前面 → 从 offset 6 起全体错位 → all_match 全面误报。
+    2026-11-16 实机坐实：2395/2436 条误报不匹配，而 flash 内容与 hex 逐字节一致。
+    """
     lines = build_connect_lines(device, iface, speed)
     lines += ["g"]
     for addr, data in records:
-        lines.append(f"mem 0x{addr:08X},{len(data)}")
+        lines.append(f"mem 0x{addr:08X},{len(data):X}")
     lines.append("q")
     return "\n".join(lines) + "\n"
 
