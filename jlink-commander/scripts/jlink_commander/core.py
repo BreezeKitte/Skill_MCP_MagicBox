@@ -129,6 +129,23 @@ def parse_mem_output(text):
     return rows
 
 
+MEM32_RE = re.compile(r"^([0-9A-Fa-f]{8})\s*=\s*([0-9A-Fa-f]{8})\s*$")
+
+
+def parse_mem32_output(text):
+    """解析 Commander `mem32 <addr>,N` 输出为 [(addr_int, word_int), ...]。
+
+    V988 的 mem32 格式是 `E000ED28 = 00000000`（一个 8 位十六进制**字**），
+    与 `mem` 的字节转储 `ADDR = XX XX ...` 不同，不能复用 parse_mem_output。
+    """
+    rows = []
+    for line in text.splitlines():
+        m = MEM32_RE.match(line.strip())
+        if m:
+            rows.append((int(m.group(1), 16), int(m.group(2), 16)))
+    return rows
+
+
 def assemble_region(rows, region_addr, region_len):
     """把落在 [region_addr, region_addr+len) 内的所有行按地址拼接成连续字节。"""
     rel = [(a, b) for a, b in rows if region_addr <= a < region_addr + region_len]
@@ -151,6 +168,9 @@ def build_flash_script(hex_path, device="S32K144", iface="1", speed=4000,
 
 WCMD = {1: "w1", 2: "w2", 4: "w4", 8: "w8"}
 RCMD = {1: "mem8", 2: "mem16", 4: "mem", 8: "mem32"}
+# 读回命令的**计数单位**（字节/条）：mem8 与 mem 按字节计；mem16 按半字(2B)；mem32 按字(4B)。
+# build_write_ram_script 的 rcount 必须用这个换算，不能用 width（曾导致 w4 只读 1 字节）。
+READ_UNIT = {1: 1, 2: 2, 4: 1, 8: 4}
 # 写字节宽(w1..w8) → 读回解析用的位宽（assemble_region_lines 第 4 参）：
 #   1B→mem8(8bit 直序)  2B→mem16(16bit 翻转)  4B→mem(8bit 直序)  8B→mem32(32bit 翻转)
 PARSE_WIDTH = {1: 8, 2: 16, 4: 8, 8: 32}
@@ -168,15 +188,19 @@ def build_write_ram_script(addr, word, device="S32K144", iface="1", speed=4000,
     mask = (1 << (width * 8)) - 1
     wcmd = WCMD[width]
     rcmd = RCMD[width]
-    # readback_len 以字节计；换算成该宽度的条目数（width 此处为字节数 1/2/4/8）
-    rcount = max(1, readback_len // width)
+    # readback_len 以字节计；换算成读回命令的条目数。注意 RCMD 计数单位不统一：
+    # mem8/mem 按字节(READ_UNIT=1)，mem16 按半字(2)，mem32 按字(4)。
+    rcount = max(1, readback_len // READ_UNIT[width])
     suffix = " NoHalt" if no_halt else ""
     lines = build_connect_lines(device, iface, speed)
     lines += ["g", "Sleep 100",
               f"{wcmd} 0x{addr:08X}, 0x{word & mask:0{width * 2}X}",
               "Sleep 100",
-              f"{rcmd} 0x{addr:08X},{rcount}{suffix}",
-              "g", "q"]
+              f"{rcmd} 0x{addr:08X},{rcount}{suffix}"]
+    # NoHalt 读取后内核本就在跑，末尾再 g 会报 "CPU is not halted"；仅 halt 模式才需要 g 释放。
+    if not no_halt:
+        lines.append("g")
+    lines.append("q")
     return "\n".join(lines) + "\n"
 
 
@@ -241,9 +265,72 @@ def build_read_memory_script(addr, length, width=8, no_halt=True,
     cmd = READ_CMD[width]
     suffix = " NoHalt" if no_halt else ""
     lines = build_connect_lines(device, iface, speed)
-    lines += ["g", "Sleep 100",
-              f"{cmd} 0x{addr:08X},{count}{suffix}", "g", "q"]
+    lines += ["g", "Sleep 100", f"{cmd} 0x{addr:08X},{count}{suffix}"]
+    # NoHalt 读取后内核仍在跑，末尾 g 会报 "CPU is not halted"；仅 halt 模式需 g 释放。
+    if not no_halt:
+        lines.append("g")
+    lines.append("q")
     return "\n".join(lines) + "\n"
+
+
+def build_read_fault_script(device="S32K144", iface="1", speed=4000, no_halt=True):
+    """读 5 个 Cortex-M fault 寄存器（CFSR/HFSR/DFSR/MMFAR/BFAR）为 32-bit 字。
+
+    默认 NoHalt（核运行时不冻结，符合 B22）；若 halt=True 则先 h 再读。
+    末尾不额外 g：NoHalt 模式下内核始终在跑；halt 模式下保持 halted 便于观察。
+    """
+    lines = build_connect_lines(device, iface, speed)
+    suffix = " NoHalt" if no_halt else ""
+    if not no_halt:
+        lines.append("h")
+    for a in (0xE000ED28, 0xE000ED2C, 0xE000ED30, 0xE000ED34, 0xE000ED38):
+        lines.append("mem32 0x%08X,1%s" % (a, suffix))
+    lines.append("q")
+    return "\n".join(lines) + "\n"
+
+
+def decode_fault_registers(cfsr, hfsr, dfsr, mmfar, bfar):
+    """解码 CFSR/HFSR/DFSR 为可读列表；MMFAR/BFAR 仅在对应 VALID 位置位时有效。"""
+    mmfsr = cfsr & 0xFF
+    bfsr = (cfsr >> 8) & 0xFF
+    ufsr = (cfsr >> 16) & 0xFFFF
+    flags = []
+    if mmfsr & (1 << 0): flags.append("MMFSR.IACCVIOL 取指访问违例")
+    if mmfsr & (1 << 1): flags.append("MMFSR.DACCVIOL 数据访问违例")
+    if mmfsr & (1 << 3): flags.append("MMFSR.MUNSTKERR 出栈时 MemManage 错")
+    if mmfsr & (1 << 4): flags.append("MMFSR.MSTKERR 入栈时 MemManage 错")
+    if mmfsr & (1 << 5): flags.append("MMFSR.MLSPERR 惰性 FP 时 MemManage 错")
+    if mmfsr & (1 << 7): flags.append("MMFSR.MMARVALID MMFAR 有效 = 0x%08X" % mmfar)
+    if bfsr & (1 << 0): flags.append("BFSR.IBUSERR 指令总线错")
+    if bfsr & (1 << 1): flags.append("BFSR.PRECISERR 精确数据总线错 (BFAR 有效)")
+    if bfsr & (1 << 2): flags.append("BFSR.IMPRECISERR 不精确数据总线错")
+    if bfsr & (1 << 3): flags.append("BFSR.UNSTKERR 出栈时总线错")
+    if bfsr & (1 << 4): flags.append("BFSR.STKERR 入栈时总线错")
+    if bfsr & (1 << 5): flags.append("BFSR.LSPERR 惰性 FP 时总线错")
+    if bfsr & (1 << 7): flags.append("BFSR.BFARVALID BFAR 有效 = 0x%08X" % bfar)
+    if ufsr & (1 << 0): flags.append("UFSR.UNDEFINSTR 未定义指令")
+    if ufsr & (1 << 1): flags.append("UFSR.INVSTATE 无效状态 (Thumb)")
+    if ufsr & (1 << 2): flags.append("UFSR.INVPC 无效 PC")
+    if ufsr & (1 << 3): flags.append("UFSR.NOCP 无协处理器")
+    if ufsr & (1 << 8): flags.append("UFSR.STKOF 栈溢出")
+    hflags = []
+    if hfsr & (1 << 1): hflags.append("HFSR.VECTTBL 向量表读取错")
+    if hfsr & (1 << 30): hflags.append("HFSR.FORCED 故障升级为 HardFault")
+    if hfsr & (1 << 31): hflags.append("HFSR.DEBUGEVT 调试事件")
+    dflags = []
+    if dfsr & (1 << 0): dflags.append("DFSR.HALTED 内核 halted")
+    if dfsr & (1 << 1): dflags.append("DFSR.BKPT 断点")
+    if dfsr & (1 << 2): dflags.append("DFSR.DWTTRAP DWT 观察点")
+    if dfsr & (1 << 3): dflags.append("DFSR.VCATCH 向量捕获")
+    if dfsr & (1 << 4): dflags.append("DFSR.EXTERNAL 外部调试请求")
+    return {
+        "cfsr": "0x%08X" % cfsr, "hfsr": "0x%08X" % hfsr, "dfsr": "0x%08X" % dfsr,
+        "mmfar": "0x%08X" % mmfar, "bfar": "0x%08X" % bfar,
+        "cfsr_flags": flags or ["(无)"],
+        "hfsr_flags": hflags or ["(无)"],
+        "dfsr_flags": dflags or ["(无)"],
+        "has_fault": bool(flags or hflags),
+    }
 
 
 def build_savebin_script(addr, length, out_path, device="S32K144",

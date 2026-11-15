@@ -41,6 +41,10 @@ MCP 服务以 **`Jlink-Commander`** 注册名（注意大写 C，与系统里另
 9. `jlink_erase_flash` — `erase` 整片或区间擦除（烧录前清保护扇区时用）。
 10. `jlink_read_registers` — `regs` 读 CPU 寄存器；**会隐式 halt 内核**，仅故障/断点后或非实时场景用（见 B22）。
 11. `jlink_exec` — 执行任意 Commander 命令列表（RSetType / exec / SetBP 等高级用法走这里）。
+12. `jlink_halt` — `connect → h` 冻结内核（**停电机**，仅已停/故障后可接受短暂冻结时用）。
+13. `jlink_reset` — `connect → r → [g]`，`reset_after=true`（默认）末位 g 释放内核跑起来。
+14. `jlink_resume` — `connect → g` 释放内核，电机恢复运行。
+15. `jlink_read_fault_registers` — 读并解码 CFSR/HFSR/DFSR/MMFAR/BFAR，定位 HardFault / 总线 / MemManage 根因；默认 NoHalt 不冻结内核（B22）。
 
 命令速查与每条命令的实测语法见 `references/jlink_reference.md`（§6 收录宽度读写、savebin/
 verifybin/erase、ShowHWStatus、regs/断点、RSetType/exec 等常用命令）。

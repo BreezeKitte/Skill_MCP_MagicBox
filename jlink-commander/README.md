@@ -5,7 +5,7 @@
 内写 RAM 做在线单变量 A/B、DWARF 解析全局地址。核心立场：**只用 Commander，禁用 J-Link GDB**
 （GDB 会 halt 内核、冻住 ISR 触发 PDB 序列错误伪影）。
 
-版本：`jlink-commander/v1.2.0` ｜ 路径：`jlink-commander/`
+版本：`jlink-commander/v1.3.0` ｜ 路径：`jlink-commander/`
 注册名（MCP）：**`Jlink-Commander`**（连接器里显示的名字，大写 C，与另一个 `jlink` node MCP 区分）
 
 ---
@@ -44,7 +44,7 @@ cp jlink-commander/examples/jlink-commander.mcp.json "$HOME/.workbuddy/Jlink-Com
 
 ---
 
-## 工具清单（13 个）
+## 工具清单（17 个）
 
 | 工具 | 碰真机？ | 作用 |
 |---|---|---|
@@ -61,6 +61,10 @@ cp jlink-commander/examples/jlink-commander.mcp.json "$HOME/.workbuddy/Jlink-Com
 | `jlink_hw_status` | 仅 probe | `ShowHWStatus` 读 VTref/ITarget，台架前电源预检 |
 | `jlink_read_registers` | 是 | `regs` 读 CPU 寄存器（会隐式 halt，非实时场景用） |
 | `jlink_exec` | 是 | 执行任意 Commander 命令列表（RSetType/exec/SetBP 等高级用法） |
+| `jlink_halt` | 是 | `connect → h` 冻结内核（停电机；仅已停/故障后观测用） |
+| `jlink_reset` | 是 | `connect → r → [g]` 复位；`reset_after=true` 释放内核跑起来 |
+| `jlink_resume` | 是 | `connect → g` 释放内核，电机恢复运行 |
+| `jlink_read_fault_registers` | 是 | 读并解码 CFSR/HFSR/DFSR/MMFAR/BFAR，定位 HardFault/总线/MemManage 根因；默认 NoHalt |
 
 > 内存读写宽度命令（`mem8/mem16/mem32`、`w1/w2/w8`）与 `savebin/verifybin/erase/
 > ShowHWStatus/regs` 的精确语法见 `references/jlink_reference.md` §6（均取自 JLink.exe V9.88

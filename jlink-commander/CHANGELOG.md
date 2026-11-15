@@ -5,6 +5,29 @@
 
 ---
 
+## [jlink-commander/v1.3.0] - 2026-11-15
+
+### Added
+- 4 个新 MCP 工具（共 17 个），补齐暂停/复位/故障定位能力：
+  - `jlink_halt`（`connect → h`）：冻结内核；仅已停/故障后可接受短暂冻结时用。
+  - `jlink_reset`（`connect → r → [g]`）：`reset_after=true` 末位 g 释放内核跑起来。
+  - `jlink_resume`（`connect → g`）：释放内核，电机恢复运行。
+  - `jlink_read_fault_registers`：读并解码 CFSR/HFSR/DFSR/MMFAR/BFAR，默认 NoHalt（B22），
+    定位 HardFault / 精确总线错 / MemManage 根因。
+
+### Fixed
+- `jlink_read_fault_registers`：`mem32` 输出（`ADDR = 8位十六进制字`）被误用字节解析器 `parse_mem_output`
+  → 恒报「未读全 5 个寄存器」。新增专用 `parse_mem32_output`，5 寄存器正确解析解码。
+- `jlink_write_ram` 读回：`rcount = readback_len // width` 未考虑读回命令计数单位不统一
+  （`mem8`/`mem` 按字节、`mem16` 按半字、`mem32` 按字）→ w4 读回只取 1 字节、误判 `match=false`。
+  新增 `READ_UNIT = {1:1,2:2,4:1,8:4}` 换算，4 种宽度读回均正确。
+- `jlink_write_ram` / `jlink_read_memory` / `jlink_build_script`：NoHalt 读取后内核仍在跑，
+  脚本末尾冗余 `g` 会报 `CPU is not halted`。改为仅 halt 模式追加 `g`。
+
+### Verified
+- 17 个工具在 S32K144 目标上逐一实测（15 个 live，`erase`/`read_fault` 因破坏性/需重启用离线脚本验证）；
+  全程原生 JLinkExe，无 GDB 路径；`jlink_flash` 烧录双电阻基线并 `verify_flash` 读回一致。
+
 ## [jlink-commander/v1.2.0] - 2026-11-14
 
 ### Added

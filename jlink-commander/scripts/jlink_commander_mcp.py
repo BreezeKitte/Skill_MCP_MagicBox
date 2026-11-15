@@ -28,10 +28,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jlink_commander import (
     resolve_exe, run_script, build_connect_lines,
     build_nohalt_sample_script, build_write_ram_script, build_flash_script,
-    parse_mem_output, assemble_region, resolve_globals, member_offset,
+    parse_mem_output, parse_mem32_output, assemble_region, resolve_globals, member_offset,
     resolve_elf, selftest,
     build_read_memory_script, build_savebin_script, build_verifybin_script,
-    build_erase_script, build_regs_script,
+    build_erase_script, build_regs_script, build_read_fault_script,
+    decode_fault_registers,
     parse_mem_lines, assemble_region_lines, parse_intel_hex,
     build_verify_hex_script, compare_hex, PARSE_WIDTH,
 )
@@ -374,6 +375,70 @@ def t_read_registers(args):
 # --------------------------------------------------------------------------
 # 工具清单（MCP tools/list）
 # --------------------------------------------------------------------------
+def _conn_tail_script(args, extra):
+    device = args.get("device", "S32K144")
+    iface = str(args.get("iface", "1"))
+    speed = int(args.get("speed", 4000))
+    lines = build_connect_lines(device, iface, speed)
+    lines += extra
+    lines.append("q")
+    return "\n".join(lines) + "\n"
+
+
+def t_reset(args):
+    """复位：connect → r → [g]。reset_after=True(默认) 末位 g 让固件跑起来；
+    False 则停在复位向量（halt 态）。碰真机。"""
+    extra = ["r"]
+    if args.get("reset_after", True):
+        extra.append("g")
+    script = _conn_tail_script(args, extra)
+    if args.get("dry"):
+        return {"script": script}
+    out = run_script(args.get("jlink_exe"), script, timeout=int(args.get("timeout", 60)))
+    return {"reset_after": bool(args.get("reset_after", True)), "output": out}
+
+
+def t_halt(args):
+    """halt：connect → h（冻结内核，停电机）。仅用于已停/故障后可接受短暂冻结的观测。
+    注意：会停电机，勿在需要电机运行的稳态用。碰真机。"""
+    script = _conn_tail_script(args, ["h"])
+    if args.get("dry"):
+        return {"script": script}
+    out = run_script(args.get("jlink_exe"), script, timeout=int(args.get("timeout", 60)))
+    return {"output": out}
+
+
+def t_resume(args):
+    """resume：connect → g（释放内核，电机恢复运行）。碰真机。"""
+    script = _conn_tail_script(args, ["g"])
+    if args.get("dry"):
+        return {"script": script}
+    out = run_script(args.get("jlink_exe"), script, timeout=int(args.get("timeout", 60)))
+    return {"output": out}
+
+
+def t_read_fault_registers(args):
+    """读并解码 Cortex-M fault 寄存器（CFSR/HFSR/DFSR/MMFAR/BFAR）。默认 NoHalt。"""
+    no_halt = not args.get("halt", False)
+    script = build_read_fault_script(device=args.get("device", "S32K144"),
+                                     iface=str(args.get("iface", "1")),
+                                     speed=int(args.get("speed", 4000)),
+                                     no_halt=no_halt)
+    if args.get("dry"):
+        return {"script": script}
+    out = run_script(args.get("jlink_exe"), script, timeout=int(args.get("timeout", 60)))
+    rows = parse_mem32_output(out)  # [(addr_int, word_int), ...] —— mem32 是 8 位十六进制字
+    rows_sorted = sorted(rows)  # 按地址升序：CFSR/HFSR/DFSR/MMFAR/BFAR
+    vals = [w for _a, w in rows_sorted]
+    if len(vals) < 5:
+        return {"error": "未读全 5 个 fault 寄存器(读到 %d)" % len(vals), "output": out,
+                "rows": ["0x%08X" % a for a, _ in rows_sorted]}
+    cfsr, hfsr, dfsr, mmfar, bfar = vals
+    decoded = decode_fault_registers(cfsr, hfsr, dfsr, mmfar, bfar)
+    decoded["output"] = out
+    return decoded
+
+
 TOOLS = [
     {"name": "jlink_selftest",
      "description": "环境自检：检查 JLink.exe 是否存在、版本探针（不连真机）、pyelftools 是否可用。安全，无硬件访问。",
@@ -474,6 +539,28 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
          "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}}}},
+    {"name": "jlink_reset",
+     "description": "复位：connect → r → [g]。reset_after=True(默认) 末位 g 让固件跑起来；False 则停在复位向量(halt 态)。碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "reset_after": {"type": "boolean", "description": "末位 g 释放内核(默认 true)"},
+         "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
+         "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}, "dry": {"type": "boolean"}}}},
+    {"name": "jlink_halt",
+     "description": "halt：connect → h（冻结内核，停电机）。仅用于已停/故障后可接受短暂冻结的观测。会停电机。碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
+         "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}, "dry": {"type": "boolean"}}}},
+    {"name": "jlink_resume",
+     "description": "resume：connect → g（释放内核，电机恢复运行）。碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
+         "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}, "dry": {"type": "boolean"}}}},
+    {"name": "jlink_read_fault_registers",
+     "description": "读并解码 Cortex-M fault 寄存器（CFSR/HFSR/DFSR/MMFAR/BFAR），定位 HardFault/总线/MemManage 根因。默认 NoHalt(核运行时不冻结)。halt=True 则先 h 再读。碰真机。",
+     "inputSchema": {"type": "object", "properties": {
+         "halt": {"type": "boolean", "description": "true=先 halt 再读(精确快照)"},
+         "device": {"type": "string"}, "iface": {"type": "string"}, "speed": {"type": "integer"},
+         "jlink_exe": {"type": "string"}, "timeout": {"type": "integer"}, "dry": {"type": "boolean"}}}},
 ]
 
 DISPATCH = {
@@ -490,6 +577,10 @@ DISPATCH = {
     "jlink_erase_flash": t_erase_flash,
     "jlink_hw_status": t_hw_status,
     "jlink_read_registers": t_read_registers,
+    "jlink_reset": t_reset,
+    "jlink_halt": t_halt,
+    "jlink_resume": t_resume,
+    "jlink_read_fault_registers": t_read_fault_registers,
 }
 
 
