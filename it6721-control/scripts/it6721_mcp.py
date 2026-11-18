@@ -24,13 +24,23 @@ JSON-RPC 2.0（newline-delimited），不引入 mcp PyPI 包，契合 IT6721_Con
 it6721 包默认随本仓库内嵌于 `scripts/it6721/`，开箱即用、无需任何环境变量；
 亦可通过 IT6721_PACKAGE_DIR（直接指向 it6721/ 包目录）或 IT6721_CONSOLE_DIR
 （指向含 it6721/ 的 IT6721_Console 仓库根）覆盖（详见仓库 README）。
+
+串口生命周期（v1.2.0，解决多会话/多进程争抢 COM 口）：
+  - 事务式释放：无活跃后台任务（autotune/sequence/record）时，每次工具调用
+    结束后立即断开串口，下次调用自动重连——避免 COM 口被僵尸会话长期独占。
+  - 空闲兜底：后台守护线程在空闲 20s 后强制释放（IT6721_IDLE_TIMEOUT 可调）。
+  - 跨进程锁：连接前写带心跳的锁文件，被他人占用时返回明确 PID 错误，
+    而非静默失败；锁过期（IT6721_LOCK_TTL，默认 12s）后自动接管。
+  - 注意：MCP 进程本身常驻（stdio 协议要求），释放的是串口句柄而非进程。
 """
 
 import atexit
 import json
 import os
 import sys
+import tempfile
 import threading
+import time
 
 # --------------------------------------------------------------------------
 # 路径装配：定位 it6721 包与数据落盘目录
@@ -84,6 +94,145 @@ def _log_event(text, level="info"):
 
 
 # ==========================================================================
+# 串口生命周期管理（v1.2.0）
+#   A 事务式：调用后无活跃任务即释放；B 空闲兜底；C 跨进程锁文件 + 心跳
+# ==========================================================================
+class PortBusyError(Exception):
+    """串口被另一个进程占用（锁文件新鲜且 PID 不同）。"""
+
+
+_LOCK_DIR = os.environ.get(
+    "IT6721_LOCK_DIR",
+    os.path.join(tempfile.gettempdir(), "it6721-mcp-locks"))
+_LOCK_FILE = os.path.join(_LOCK_DIR, "com.lock")
+_LOCK_TTL = float(os.environ.get("IT6721_LOCK_TTL", "12"))     # 心跳有效期（秒）
+_IDLE_TIMEOUT = float(os.environ.get("IT6721_IDLE_TIMEOUT", "20"))  # 空闲释放（秒）
+_HB_INTERVAL = 2.0                                             # 心跳/巡检周期
+_SESS = {"held": False, "port": "", "pid": os.getpid(),
+         "heartbeat": 0.0, "last_use": time.monotonic()}
+_WATCHDOG = {"thread": None, "stop": threading.Event()}
+
+
+def _lock_read():
+    try:
+        with open(_LOCK_FILE, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def _lock_acquire(port):
+    """获取 COM 口锁；被他人占用则抛 PortBusyError。返回 True/False(sim)。"""
+    if str(port).upper() == "SIM":
+        return False
+    now = time.monotonic()
+    cur = _lock_read()
+    if cur:
+        pid = int(cur.get("pid", -1))
+        # 心跳用 wall clock 写入，便于跨进程判断新鲜度
+        age = time.time() - float(cur.get("wall", 0))
+        if pid != os.getpid() and age < _LOCK_TTL:
+            raise PortBusyError(
+                "串口 %s 正被另一进程占用（PID %s，心跳 %.1fs 前，端口 %s）。"
+                "请关闭该会话/上位机后重试，或等待 %.0fs 锁过期。"
+                % (cur.get("port", "?"), pid, age,
+                   cur.get("port", "?"), max(0, _LOCK_TTL - age)))
+    os.makedirs(_LOCK_DIR, exist_ok=True)
+    _lock_write(port)
+    return True
+
+
+def _lock_write(port):
+    payload = {"pid": os.getpid(), "port": str(port),
+               "wall": time.time(), "proc": "it6721-mcp"}
+    tmp = _LOCK_FILE + ".%d.tmp" % os.getpid()
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False)
+        os.replace(tmp, _LOCK_FILE)
+    except Exception:
+        pass
+    _SESS["held"] = True
+    _SESS["port"] = str(port)
+    _SESS["heartbeat"] = time.monotonic()
+
+
+def _lock_release():
+    """仅当锁属于自己的 PID 时删除，避免误删他人锁。"""
+    if not _SESS["held"]:
+        return
+    try:
+        cur = _lock_read()
+        if cur and int(cur.get("pid", -1)) == os.getpid():
+            os.remove(_LOCK_FILE)
+    except Exception:
+        pass
+    _SESS["held"] = False
+    _SESS["port"] = ""
+
+
+def _has_active_job():
+    """是否有需要保持串口的后台任务（autotune / sequence / record）。"""
+    try:
+        if _TUNE.state().get("active"):
+            return True
+    except Exception:
+        pass
+    try:
+        if _SEQ["obj"] and _SEQ["obj"].is_alive():
+            return True
+    except Exception:
+        pass
+    try:
+        if _REC.recording:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _release_serial(quiet=True):
+    """释放串口句柄 + 锁（不动芯片输出状态；若 remote 会交还前面板）。"""
+    try:
+        _DEV.disconnect(quiet=quiet)
+    except Exception:
+        pass
+    _lock_release()
+    _SESS["last_use"] = time.monotonic()
+
+
+def _touch():
+    """标记一次设备活动；刷新锁心跳。"""
+    _SESS["last_use"] = time.monotonic()
+    if _SESS["held"] and (time.monotonic() - _SESS["heartbeat"] >= _HB_INTERVAL):
+        _lock_write(_SESS["port"] or "SIM")
+
+
+def _watchdog_loop():
+    """守护线程：定期刷新锁心跳；空闲超时则释放串口。"""
+    while not _WATCHDOG["stop"].wait(_HB_INTERVAL):
+        try:
+            if _DEV.connected and not _has_active_job():
+                idle = time.monotonic() - _SESS["last_use"]
+                if idle >= _IDLE_TIMEOUT:
+                    _log_event("空闲 %.0fs 超时，自动释放串口 %s"
+                               % (idle, _SESS["port"] or "?"), "warn")
+                    _release_serial()
+            elif _SESS["held"]:
+                _lock_write(_SESS["port"])
+        except Exception:
+            pass
+
+
+def _start_watchdog():
+    if _WATCHDOG["thread"] is None or not _WATCHDOG["thread"].is_alive():
+        t = threading.Thread(target=_watchdog_loop, name="it6721-idle-watchdog")
+        t.daemon = True
+        _WATCHDOG["thread"] = t
+        t.start()
+
+
+# ==========================================================================
 # 工具实现：每个函数接收 arguments(dict)，返回可 JSON 序列化的结果 dict
 # ==========================================================================
 def t_list_ports(args):
@@ -102,19 +251,34 @@ def t_connect(args):
     check_mode = str(args.get("check_mode", "sum8")).lower()
     auto = bool(args.get("auto", True)) and not sim
     if auto:
-        r = _DEV.auto_connect(port, baud=baud, address=address, parity=parity,
-                              stop_bits=stop_bits, handshake=handshake,
-                              check_mode=check_mode)
-        return r
-    _DEV.connect(port, baud, sim=sim, parity=parity, stop_bits=stop_bits,
-                 handshake=handshake, address=address, check_mode=check_mode)
-    ok, reply = _DEV.handshake()
-    return {"ok": ok, "idn": reply, "sim": sim, "port": _DEV.port_name,
-            "remote": _DEV.remote_ok}
+        # 对齐当前内嵌 it6721 包的 auto_connect 签名：自行遍历 BAUD_CANDIDATES，
+        # 收 addresses（复数）/parity/stop_bits/handshake，不收 baud/address/check_mode。
+        # 旧代码误传 baud=baud / address=address / check_mode=check_mode 会抛 TypeError，
+        # 导致会话重启后无法重建连接（所有写工具随之报“串口未连接”）。
+        r = _DEV.auto_connect(port, addresses=[address], parity=parity,
+                              stop_bits=stop_bits, handshake=handshake)
+    else:
+        _DEV.connect(port, baud, sim=sim, parity=parity, stop_bits=stop_bits,
+                     handshake=handshake, address=address, check_mode=check_mode)
+        ok, reply = _DEV.handshake()
+        r = {"ok": ok, "idn": reply, "sim": sim, "port": _DEV.port_name,
+             "remote": _DEV.remote_ok}
+    # 连接成功后才持锁（连接失败不占用）；锁失败则回滚已建立的连接
+    try:
+        held = _lock_acquire(port)
+    except Exception:
+        try:
+            _DEV.disconnect(quiet=True)
+        except Exception:
+            pass
+        raise
+    _SESS["held"] = _SESS["held"] or held
+    _touch()
+    return r
 
 
 def t_disconnect(args):
-    _DEV.disconnect()
+    _release_serial(quiet=False)
     return {"ok": True, "connected": False}
 
 
@@ -407,12 +571,24 @@ def _handle_tool_call(rid, params):
         return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
             {"error": "全局操作锁已启用，请先 it6721_set_lock on:false 解锁（急停动作仍可用）",
              "locked": True}, ensure_ascii=False)}], "isError": True})
+    _start_watchdog()
     try:
         data = DISPATCH[name](args)
+    except PortBusyError as exc:
+        return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
+            {"error": str(exc), "type": "PortBusyError",
+             "hint": "另一个 WorkBuddy 会话或上位机正占用该串口。关闭其会话/页面，"
+                     "或等待锁 TTL 过期后重试；不要反复重连。"},
+            ensure_ascii=False)}], "isError": True})
     except Exception as exc:   # noqa: BLE001 — 把任意异常转成 isError，不让进程崩
         return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
             {"error": str(exc), "type": type(exc).__name__}, ensure_ascii=False)}],
             "isError": True})
+    finally:
+        _touch()
+        # 事务式释放：无后台任务则立即断开，避免串口被本会话长期独占
+        if name not in ("it6721_connect",) and not _has_active_job():
+            _release_serial(quiet=True)
     return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
         data, ensure_ascii=False, default=str)}]})
 
@@ -429,7 +605,7 @@ def handle_message(msg):
         return _make_result(rid, {
             "protocolVersion": params.get("protocolVersion") or "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "it6721-control", "version": "1.1.0"}})
+            "serverInfo": {"name": "it6721-control", "version": "1.2.0"}})
     if method == "notifications/initialized":
         return None
     if method == "ping":
@@ -447,10 +623,8 @@ def handle_message(msg):
 
 
 def _cleanup():
-    try:
-        _DEV.disconnect(quiet=True)
-    except Exception:
-        pass
+    _WATCHDOG["stop"].set()
+    _release_serial(quiet=True)
 
 
 def main():
