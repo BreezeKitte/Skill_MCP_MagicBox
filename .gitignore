@@ -1,8 +1,13 @@
 # ---------- Python ----------
 __pycache__/
-*.py[cod]
+*.py[cod]          # 覆盖 *.pyc / *.pyo / *.pyd
 *.egg-info/
 .Python
+
+# ---------- Skill 运行时离线依赖（bootstrap.py 按 Python 版本自动生成，勿入库） ----------
+# 注意：各 skill 的 vendor/*.whl 是【有意提交】的离线依赖源，git 会跟踪它们，
+# 以保证换机后 bootstrap.ensure_deps() 能 pip --no-index 离线自举（见根 README）。
+.deps/
 
 # ---------- 运行期生成的数据 / 日志 ----------
 # it6721_mcp.py 记录 CSV 默认落盘目录（可用 IT6721_DATA_DIR 覆盖）
@@ -15,5 +20,9 @@ data/
 .DS_Store
 Thumbs.db
 
-# ---------- 本地覆盖（不入库） ----------
+# ---------- 本地覆盖 / 临时文件（不入库） ----------
 *.local.json
+*.tmp
+*.bak
+*~
+*.swp

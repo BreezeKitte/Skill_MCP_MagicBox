@@ -1,0 +1,1680 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-20T21:44:51+08:00",
+  "axf": {
+    "path": "C:\\Users\\wyxd3\\Documents\\SW_Breeze\\00_Breeze_WorkSpace\\Breeze_NXP_S32K_Demo\\Breeze_FOC_S32K144\\build\\gd3000_2sh\\Breeze_FOC_S32K144.axf",
+    "sha256": "376414002193e579910a3677389e64314712f6e0804600754207a50768ff3251",
+    "size": 296512,
+    "dwarf_version": 4
+  },
+  "structs": {
+    "FOC_Controller": {
+      "struct": "FOC_Controller",
+      "resolved_name": "FOC_Controller",
+      "die_offset": "0x4081",
+      "base_die_offset": "0x408c",
+      "cu_index": 20,
+      "dwarf_version": 4,
+      "byte_size": 388,
+      "field_count": 39,
+      "decl_line": 120,
+      "duplicate_definitions": [
+        "FOC_Controller"
+      ],
+      "fields": [
+        {
+          "name": "state",
+          "offset": 0,
+          "size": 1,
+          "type": "FOC_State",
+          "kind": "enum",
+          "enumerators": {
+            "FOC_STATE_INIT": 0,
+            "FOC_STATE_ALIGN": 1,
+            "FOC_STATE_OPEN_LOOP": 2,
+            "FOC_STATE_CLOSED_LOOP": 3,
+            "FOC_STATE_FAULT": 4
+          }
+        },
+        {
+          "name": "tick",
+          "offset": 4,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "t_elapsed",
+          "offset": 8,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "target_speed_rpm",
+          "offset": 12,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "vbus",
+          "offset": 16,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "theta",
+          "offset": 20,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "omega",
+          "offset": 24,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "speed_rpm",
+          "offset": 28,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "ia",
+          "offset": 32,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "ib",
+          "offset": 36,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "ic",
+          "offset": 40,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "i_alpha",
+          "offset": 44,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "i_beta",
+          "offset": 48,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "id",
+          "offset": 52,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "iq",
+          "offset": 56,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "vd",
+          "offset": 60,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "vq",
+          "offset": 64,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "id_ref",
+          "offset": 68,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "iq_ref",
+          "offset": 72,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "ta",
+          "offset": 76,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "tb",
+          "offset": 80,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "tc",
+          "offset": 84,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "sector",
+          "offset": 88,
+          "size": 4,
+          "type": "int",
+          "kind": "int",
+          "encoding": "DW_ATE_signed"
+        },
+        {
+          "name": "v_alpha_app",
+          "offset": 92,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "v_beta_app",
+          "offset": 96,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "pid_speed",
+          "offset": 100,
+          "size": 40,
+          "type": "FOC_PID",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "kp",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "ki",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "kd",
+              "offset": 8,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "integ",
+              "offset": 12,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "prev_meas",
+              "offset": 16,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "d_filt",
+              "offset": 20,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "out_max",
+              "offset": 24,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "out_min",
+              "offset": 28,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "d_lpf_k",
+              "offset": 32,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "integ_preset",
+              "offset": 36,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "pid_id",
+          "offset": 140,
+          "size": 40,
+          "type": "FOC_PID",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "kp",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "ki",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "kd",
+              "offset": 8,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "integ",
+              "offset": 12,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "prev_meas",
+              "offset": 16,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "d_filt",
+              "offset": 20,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "out_max",
+              "offset": 24,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "out_min",
+              "offset": 28,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "d_lpf_k",
+              "offset": 32,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "integ_preset",
+              "offset": 36,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "pid_iq",
+          "offset": 180,
+          "size": 40,
+          "type": "FOC_PID",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "kp",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "ki",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "kd",
+              "offset": 8,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "integ",
+              "offset": 12,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "prev_meas",
+              "offset": 16,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "d_filt",
+              "offset": 20,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "out_max",
+              "offset": 24,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "out_min",
+              "offset": 28,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "d_lpf_k",
+              "offset": 32,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "integ_preset",
+              "offset": 36,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "smo",
+          "offset": 220,
+          "size": 76,
+          "type": "FOC_SMO",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "Rs",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "Ld",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "lambda",
+              "offset": 8,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "kslide",
+              "offset": 12,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "lpf_k",
+              "offset": 16,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "pll_kp",
+              "offset": 20,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "pll_ki",
+              "offset": 24,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "i_hat_a",
+              "offset": 28,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "i_hat_b",
+              "offset": 32,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "e_a",
+              "offset": 36,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "e_b",
+              "offset": 40,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "theta",
+              "offset": 44,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "omega",
+              "offset": 48,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "pll_integ",
+              "offset": 52,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "dbg_e_a",
+              "offset": 56,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "dbg_e_b",
+              "offset": 60,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "i_est_a",
+              "offset": 64,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "i_est_b",
+              "offset": 68,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "pll_gain_scale",
+              "offset": 72,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "hfi",
+          "offset": 296,
+          "size": 64,
+          "type": "FOC_HFI",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "freq_hz",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "volt",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "lpf_k",
+              "offset": 8,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "kp",
+              "offset": 12,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "ki",
+              "offset": 16,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "err_sign",
+              "offset": 20,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "phase",
+              "offset": 24,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "sin_hf",
+              "offset": 28,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "cos_hf",
+              "offset": 32,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "id_slow",
+              "offset": 36,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "iq_slow",
+              "offset": 40,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "integ",
+              "offset": 44,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "theta",
+              "offset": 48,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "omega_ff",
+              "offset": 52,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "demod_lp",
+              "offset": 56,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "dbg_err",
+              "offset": 60,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "openloop_omega",
+          "offset": 360,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "align_voltage",
+          "offset": 364,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "align_time",
+          "offset": 368,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "cl_retry",
+          "offset": 372,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "cl_degrade",
+          "offset": 373,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "cl_settle",
+          "offset": 376,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "cs_blind_cnt",
+          "offset": 380,
+          "size": 2,
+          "type": "uint16_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "cs_blind",
+          "offset": 382,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "i_abs",
+          "offset": 384,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        }
+      ]
+    },
+    "foc_observer_state_t": {
+      "struct": "foc_observer_state_t",
+      "resolved_name": "foc_observer_state_t",
+      "die_offset": "0x29c9",
+      "base_die_offset": "0x29d4",
+      "cu_index": 16,
+      "dwarf_version": 4,
+      "byte_size": 108,
+      "field_count": 27,
+      "decl_line": 214,
+      "duplicate_definitions": [
+        "foc_observer_state_t"
+      ],
+      "fields": [
+        {
+          "name": "estimated_phase_a_current_a",
+          "offset": 0,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "estimated_phase_b_current_a",
+          "offset": 4,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "back_emf_alpha_v",
+          "offset": 8,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "back_emf_beta_v",
+          "offset": 12,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "back_emf_gamma_v",
+          "offset": 16,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "back_emf_delta_v",
+          "offset": 20,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "back_emf_magnitude_v",
+          "offset": 24,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "internal_electrical_angle_rad",
+          "offset": 28,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "internal_electrical_velocity_rad_s",
+          "offset": 32,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "pll_integral",
+          "offset": 36,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "sliding_mode_phase_error_rad",
+          "offset": 40,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "hfi_phase_error_rad",
+          "offset": 44,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "merged_phase_error_rad",
+          "offset": 48,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "hfi_weight",
+          "offset": 52,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "smo_weight",
+          "offset": 56,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "injected_voltage_alpha_v",
+          "offset": 60,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "injected_voltage_beta_v",
+          "offset": 64,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "sliding_saturation_ratio",
+          "offset": 68,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "electrical_angle_rad",
+          "offset": 72,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "electrical_angular_velocity_rad_s",
+          "offset": 76,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "step_count",
+          "offset": 80,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "saturation_count",
+          "offset": 84,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "window_count",
+          "offset": 88,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hfi_tick",
+          "offset": 92,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hfi_sign",
+          "offset": 96,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "hfi_previous_iq_a",
+          "offset": 100,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "hfi_demodulation_acc",
+          "offset": 104,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        }
+      ]
+    },
+    "foc_startup_state_t": {
+      "struct": "foc_startup_state_t",
+      "resolved_name": "foc_startup_state_t",
+      "die_offset": "0x25ab",
+      "base_die_offset": "0x25b6",
+      "cu_index": 15,
+      "dwarf_version": 4,
+      "byte_size": 44,
+      "field_count": 10,
+      "decl_line": 251,
+      "duplicate_definitions": [
+        "foc_startup_state_t"
+      ],
+      "fields": [
+        {
+          "name": "mode",
+          "offset": 0,
+          "size": 1,
+          "type": "foc_startup_mode_t",
+          "kind": "enum",
+          "enumerators": {
+            "FOC_STARTUP_MODE_FORCE": 0,
+            "FOC_STARTUP_MODE_TRACKING": 1,
+            "FOC_STARTUP_MODE_SENSORLESS": 2
+          }
+        },
+        {
+          "name": "open_loop_electrical_velocity_rad_s",
+          "offset": 4,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "open_loop_electrical_angle_rad",
+          "offset": 8,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "alignment_counter",
+          "offset": 12,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "speed_loop_counter",
+          "offset": 16,
+          "size": 4,
+          "type": "int32_t",
+          "kind": "int",
+          "encoding": "DW_ATE_signed"
+        },
+        {
+          "name": "previous_was_sensorless",
+          "offset": 20,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "cached_current_reference_a",
+          "offset": 24,
+          "size": 8,
+          "type": "foc_dq_t",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "d",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "q",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "previous_applied_voltage_alpha_v",
+          "offset": 32,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "previous_applied_voltage_beta_v",
+          "offset": 36,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "step_count",
+          "offset": 40,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        }
+      ]
+    },
+    "foc_control_state_t": {
+      "struct": "foc_control_state_t",
+      "resolved_name": "foc_control_state_t",
+      "die_offset": "0x2f85",
+      "base_die_offset": "0x2f90",
+      "cu_index": 17,
+      "dwarf_version": 4,
+      "byte_size": 72,
+      "field_count": 14,
+      "decl_line": 134,
+      "duplicate_definitions": [
+        "foc_control_state_t"
+      ],
+      "fields": [
+        {
+          "name": "d_axis_current_integral_v",
+          "offset": 0,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "q_axis_current_integral_v",
+          "offset": 4,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "speed_integral_a",
+          "offset": 8,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "measured_current_dq_a",
+          "offset": 12,
+          "size": 8,
+          "type": "foc_dq_t",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "d",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "q",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "reference_current_dq_a",
+          "offset": 20,
+          "size": 8,
+          "type": "foc_dq_t",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "d",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "q",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "output_voltage_dq_v",
+          "offset": 28,
+          "size": 8,
+          "type": "foc_dq_t",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "d",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "q",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "output_modulation_alpha_beta_pu",
+          "offset": 36,
+          "size": 8,
+          "type": "foc_two_phase_t",
+          "kind": "struct",
+          "children": [
+            {
+              "name": "alpha",
+              "offset": 0,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            },
+            {
+              "name": "beta",
+              "offset": 4,
+              "size": 4,
+              "type": "float",
+              "kind": "float",
+              "encoding": "DW_ATE_float"
+            }
+          ]
+        },
+        {
+          "name": "duty_cycle_phase_a",
+          "offset": 44,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "duty_cycle_phase_b",
+          "offset": 48,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "duty_cycle_phase_c",
+          "offset": 52,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "fast_loop_call_count",
+          "offset": 56,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "slow_loop_call_count",
+          "offset": 60,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "saturation_frame_count",
+          "offset": 64,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "statistics_window_frame_count",
+          "offset": 68,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        }
+      ]
+    },
+    "FocApp_Cmd_t": {
+      "struct": "FocApp_Cmd_t",
+      "resolved_name": "FocApp_Cmd_t",
+      "die_offset": "0xc874",
+      "base_die_offset": "0xc87f",
+      "cu_index": 33,
+      "dwarf_version": 4,
+      "byte_size": 80,
+      "field_count": 31,
+      "decl_line": 170,
+      "duplicate_definitions": [
+        "FocApp_Cmd_t"
+      ],
+      "fields": [
+        {
+          "name": "cmd",
+          "offset": 0,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "target_rpm",
+          "offset": 4,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "ack",
+          "offset": 8,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "last_start_rc",
+          "offset": 9,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "start_attempts",
+          "offset": 10,
+          "size": 2,
+          "type": "uint16_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "fault_latches",
+          "offset": 12,
+          "size": 2,
+          "type": "uint16_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "driver_ok",
+          "offset": 14,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "product_id",
+          "offset": 15,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "variant_mismatch",
+          "offset": 16,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "power_stage_on",
+          "offset": 17,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "running",
+          "offset": 18,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "isr_ticks",
+          "offset": 20,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "key_rpm",
+          "offset": 24,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "key1_presses",
+          "offset": 28,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "key2_presses",
+          "offset": 29,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "key_estops",
+          "offset": 30,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "key_last_action",
+          "offset": 31,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "key_raw",
+          "offset": 32,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "board_init_rc",
+          "offset": 33,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "clock_status",
+          "offset": 34,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        },
+        {
+          "name": "gate_driver_id_raw",
+          "offset": 36,
+          "size": 2,
+          "type": "uint16_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hb_5ms",
+          "offset": 40,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hb_10ms",
+          "offset": 44,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hb_20ms",
+          "offset": 48,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hb_100ms",
+          "offset": 52,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hb_keyscan",
+          "offset": 56,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hb_isr",
+          "offset": 60,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "hb_tof",
+          "offset": 64,
+          "size": 4,
+          "type": "uint32_t",
+          "kind": "uint",
+          "encoding": "DW_ATE_unsigned"
+        },
+        {
+          "name": "pos_target_deg",
+          "offset": 68,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "pos_fb_deg",
+          "offset": 72,
+          "size": 4,
+          "type": "float",
+          "kind": "float",
+          "encoding": "DW_ATE_float"
+        },
+        {
+          "name": "pos_mode",
+          "offset": 76,
+          "size": 1,
+          "type": "uint8_t",
+          "kind": "int",
+          "encoding": "DW_ATE_unsigned_char"
+        }
+      ]
+    }
+  }
+}

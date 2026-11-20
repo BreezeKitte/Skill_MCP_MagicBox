@@ -1,0 +1,223 @@
+{
+  "A": [
+    {
+      "name": "py_compile 全部 .py",
+      "ok": true,
+      "evidence": "共编译 18 个文件；失败 0 个。全部通过（含两个 MCP server、核心脚本、bootstrap/state/sampling/selftest/bridge）"
+    }
+  ],
+  "B": [
+    {
+      "name": "干净环境离线自举 vendor -> .deps",
+      "ok": true,
+      "evidence": "exit=0; missing_at_start=['pywinpty', 'pyelftools']; ok=True; still_missing=[]; actions=[{\"pkg\": \"pywinpty\", \"via\": \"pip\", \"rc\": 0, \"err\": \"\"}, {\"pkg\": \"pyelftools\", \"via\": \"pip\", \"rc\": 0, \"err\": \"\"}]; elftools 从临时 .deps 加载=True; WINPTY_FILE=C:\\Users\\wyxd3\\AppData\\Local\\Temp\\tmp58uqu4md\\jlink-commander\\.deps\\py313\\winpty\\__init__.py; stderr_tail="
+    },
+    {
+      "name": "安装隔离（临时 .deps / 无系统污染）",
+      "ok": true,
+      "evidence": "deps_dir=C:\\Users\\wyxd3\\AppData\\Local\\Temp\\tmp58uqu4md\\jlink-commander\\.deps\\py313; 动作通道=['pip', 'pip']"
+    }
+  ],
+  "C": [
+    {
+      "name": "工具注册总数 = 28",
+      "ok": true,
+      "evidence": "TOOLS=28, DISPATCH=28, 唯一名称=28；名称=['jlink_selftest', 'jlink_build_script', 'jlink_exec', 'jlink_flash', 'jlink_dwarf_resolve', 'jlink_parse_struct', 'jlink_addr2line', 'jlink_func_info', 'jlink_type_tree', 'jlink_var_location', 'jlink_stack_trace', 'jlink_macro_info', 'jlink_nohalt_sample', 'jlink_write_ram', 'jlink_read_memory', 'jlink_save_memory', 'jlink_verify_flash', 'jlink_erase_flash', 'jlink_hw_status', 'jlink_read_registers', 'jlink_reset', 'jlink_halt', 'jlink_resume', 'jlink_read_fault_registers', 'jlink_session_open', 'jlink_session_exec', 'jlink_session_status', 'jlink_session_close']"
+    },
+    {
+      "name": "initialize 响应",
+      "ok": true,
+      "evidence": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocolVersion\": \"2024-11-05\", \"capabilities\": {\"tools\": {}}, \"serverInfo\": {\"name\": \"Jlink-Commander\", \"version\": \"1.4.0\"}}}"
+    },
+    {
+      "name": "tools/list 结构与数量",
+      "ok": true,
+      "evidence": "返回 28 个工具；每个含 name/description/inputSchema(type=object)=True"
+    },
+    {
+      "name": "tools/call 路径可用",
+      "ok": true,
+      "evidence": "{\"script\": \"device S32K144\\nsi 1\\nspeed 4000\\nconnect\\nq\\n\"}"
+    },
+    {
+      "name": "未知工具返回 -32602",
+      "ok": true,
+      "evidence": "{\"jsonrpc\": \"2.0\", \"id\": 3, \"error\": {\"code\": -32602, \"message\": \"Unknown tool: __no_such__\"}}"
+    },
+    {
+      "name": "未知方法返回 -32601",
+      "ok": true,
+      "evidence": "{\"jsonrpc\": \"2.0\", \"id\": 4, \"error\": {\"code\": -32601, \"message\": \"Method not found: bogus/method\"}}"
+    },
+    {
+      "name": "ping 响应",
+      "ok": true,
+      "evidence": "{\"jsonrpc\": \"2.0\", \"id\": 5, \"result\": {}}"
+    }
+  ],
+  "D": [
+    {
+      "name": "jlink_selftest",
+      "ok": true,
+      "evidence": "{\"python_version\": \"3.13.14\", \"jlink_exe\": \"C:/Program Files/SEGGER\\\\JLink_V988\\\\JLink.exe\", \"jlink_exe_exists\": true, \"jlink_version\": \"V9.88\", \"probe_ok\": true, \"pyelftools\": true}"
+    },
+    {
+      "name": "jlink_build_script",
+      "ok": true,
+      "evidence": "script 片段='device S32K144\\nsi 1\\nspeed 4000\\nconnect\\nq\\n'"
+    },
+    {
+      "name": "jlink_dwarf_resolve",
+      "ok": true,
+      "evidence": "s_foc.addr=536871780 (期望 0x20000364=536871780); {\"axf\": \"C:/Users/wyxd3/Documents/SW_Breeze/00_Breeze_WorkSpace/Breeze_NXP_S32K_Demo/Breeze_FOC_S32K144/build/gd3000_2sh/Breeze_FOC_S32K144.axf\", \"globals\": {\"s_foc\": {\"addr\": 536871780, \"type\": null}}, \"members\": {}}"
+    },
+    {
+      "name": "jlink_parse_struct（388 字节/真布局）",
+      "ok": true,
+      "evidence": "byte_size=388, buffer=388, 字段数=104, t_elapsed=209.2899932861328(期望209.29), warnings=[]"
+    },
+    {
+      "name": "jlink_addr2line 锚点 0xA758",
+      "ok": true,
+      "evidence": "file=OsekOS/cfg/ap_fctn_table.c, line=82, function=Thread_5ms_LED, cu=OsekOS/cfg\\ap_fctn_table.c"
+    },
+    {
+      "name": "jlink_func_info",
+      "ok": true,
+      "evidence": "{\"query\": \"Thread_5ms_LED\", \"match_mode\": \"exact\", \"matched_count\": 1, \"returned\": 1, \"results\": [{\"name\": \"Thread_5ms_LED\", \"linkage_name\": null, \"entry\": \"0xa758\", \"end\": \"0xa77a\", \"size\": 34, \"high_pc_is_offset\": true, \"return_type\": null, \"params\": [], \"decl_file_index\": 3, \"decl_line\": 80, \"compile_unit\": \"OsekOS/cfg\\\\ap_fctn_table.c\", \"symbol_crosscheck\": {\"symbol_addr\": \"0xa759\", \"symbol_size\": 34, \"dw_low_pc\": \"0xa758\", \"size_consistent\": true}}]}"
+    },
+    {
+      "name": "jlink_type_tree",
+      "ok": true,
+      "evidence": "tree.name=FOC_Controller, 序列化长度=16605, candidates=['FOC_Controller', 'FOC_Controller']"
+    },
+    {
+      "name": "jlink_var_location",
+      "ok": true,
+      "evidence": "{\"query\": \"s_foc\", \"match_mode\": \"exact\", \"matched_count\": 1, \"returned\": 1, \"results\": [{\"name\": \"s_foc\", \"tag\": \"variable\", \"linkage_name\": null, \"type\": \"FOC_Controller\", \"decl_file_index\": 7, \"decl_line\": 98, \"external\": true, \"location_form\": \"DW_FORM_exprloc\", \"location\": {\"kind\": \"absolute_address\", \"address\": 536871780, \"address_hex\": \"0x20000364\", \"section\": \"RW_m_data_2\", \"description\": \"(DW_OP_addr: 20000364)\", \"raw\": \"0364030020\"}}]}"
+    },
+    {
+      "name": "jlink_stack_trace",
+      "ok": true,
+      "evidence": "fde={\"low\": \"0xa758\", \"high\": \"0xa77a\", \"size\": 34, \"cie_pointer\": 204}, cie.version=4, cfa={\"register\": 13, \"offset\": 0, \"expression\": \"R13 +0\", \"defined\": true}, unwinding.status=静态帧布局已生成；逐帧展开需要实时寄存器+栈内存快照"
+    },
+    {
+      "name": "jlink_macro_info",
+      "ok": true,
+      "evidence": "available=False, hint=DWARF 宏信息需显式开启：GCC/Clang 用 -g3；ARMCC/IAR 用 -g3 / --debug_macros 重新编译，当前工具不会伪造宏, sections=['.debug_abbrev', '.debug_frame', '.debug_info', '.debug_line', '.debug_loc', '.debug_str', '.debug_ranges']"
+    }
+  ],
+  "E": [
+    {
+      "name": "工具注册总数 = 8",
+      "ok": true,
+      "evidence": "TOOLS=8, DISPATCH=8, 名称=['monitor_selftest', 'monitor_session_start', 'monitor_sample', 'monitor_record', 'monitor_write_ab', 'monitor_guard', 'monitor_stop', 'monitor_status']"
+    },
+    {
+      "name": "monitor_selftest 9/9",
+      "ok": true,
+      "evidence": "passed=9/total=9/ok=True；逐项=[('上电确认守卫', True), ('R10 时序状态机', True), ('g 后禁 connect/halt 守卫', True), ('未 start 拒绝采样', True), ('采样数据结构', True), ('长度不足防错', True), ('在线 A/B 写后读回', True), ('CSV/JSON 记录', True), ('复用真实 core 解析', True)]"
+    },
+    {
+      "name": "monitor_status 无会话 count=0",
+      "ok": true,
+      "evidence": "{\"sessions\": {}, \"count\": 0}"
+    },
+    {
+      "name": "session_start 供电守卫：完全未传 power_confirmed",
+      "ok": true,
+      "evidence": "返回={\"_tool_error\": {\"error\": \"拒绝启动：未确认目标已供电。请先用 it6721-control 确认 output=true 且 link_lost=false，或用 Jlink-Commander 的 jlink_hw_status 确认 VTref>1V，然后传 power_confirmed=true。\", \"type\": \"StateError\"}}；_deps 被调用=False；会话数=0（0 表示未创建 JLink 会话/进程）"
+    },
+    {
+      "name": "session_start 供电守卫：power_confirmed=false",
+      "ok": true,
+      "evidence": "返回={\"_tool_error\": {\"error\": \"拒绝启动：未确认目标已供电。请先用 it6721-control 确认 output=true 且 link_lost=false，或用 Jlink-Commander 的 jlink_hw_status 确认 VTref>1V，然后传 power_confirmed=true。\", \"type\": \"StateError\"}}；_deps 被调用=False；会话数=0（0 表示未创建 JLink 会话/进程）"
+    },
+    {
+      "name": "initialize serverInfo",
+      "ok": true,
+      "evidence": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocolVersion\": \"2024-11-05\", \"capabilities\": {\"tools\": {}}, \"serverInfo\": {\"name\": \"Jlink-Live-Monitor\", \"version\": \"0.1.0\"}}}"
+    }
+  ],
+  "F": [
+    {
+      "name": "RUNNING 拒绝 connect/h/halt/r/reset/regs/SetBP/SetWP",
+      "ok": true,
+      "evidence": "拦截=['connect', 'h', 'halt', 'r', 'reset', 'regs', 'SetBP 1', 'SetWP 0x1000'] (8/8)；command_log.blocked=[True, True, True, True, True, True, True, True]；errors=[]"
+    },
+    {
+      "name": "RUNNING 仍允许 NoHalt 读写",
+      "ok": true,
+      "evidence": "mem/w4/Sleep 均可用"
+    },
+    {
+      "name": "未 start 时 require_running 拒绝",
+      "ok": true,
+      "evidence": "state=NEW, require_running 抛出 StateError=True"
+    }
+  ],
+  "G": [
+    {
+      "name": "错误结构名给相似候选",
+      "ok": true,
+      "evidence": "similar_candidates=['FocApp_Cmd_t']；available=['FOC_Controller', 'FocApp_Cmd_t', 'foc_control_state_t', 'foc_observer_state_t', 'foc_startup_state_t']；error=布局缓存中没有结构 'FocCmd_t'。可用结构: FOC_Controller, FocApp_Cmd_t, foc_control_state_t, foc_observer_state_t, foc_startup_state_t；"
+    },
+    {
+      "name": "非法地址结构化 error",
+      "ok": true,
+      "evidence": "{\"error\": \"地址 格式非法: 'NOT_AN_ADDR'\", \"hint\": \"用 0x 前缀十六进制，如 0x0000A758\"}"
+    },
+    {
+      "name": "axf sha256 不一致被拒",
+      "ok": true,
+      "evidence": "axf sha256 与布局缓存不一致！缓存基于 376414002193e579...，当前 axf 为 6aa5bd91e56411cf...。布局与固件版本不匹配时字段 offset 全不可信，拒绝解析。"
+    },
+    {
+      "name": "真实 axf 通过 sha256 校验",
+      "ok": true,
+      "evidence": "byte_size=388, error=None"
+    },
+    {
+      "name": "NaN 注入触发 warning",
+      "ok": true,
+      "evidence": "warnings=[{\"field\": \"t_elapsed\", \"offset\": 8, \"offset_hex\": \"0x8\", \"message\": \"非法 float: NaN（offset 错 / 未初始化 / 非 float 区）\"}]"
+    },
+    {
+      "name": "J-Link mem 文本格式解析",
+      "ok": true,
+      "evidence": "buffer_length=388, 字段数=104, byte_size=388"
+    },
+    {
+      "name": "短 buffer 明确报缺 N 字节",
+      "ok": true,
+      "evidence": "内存长度不足：FOC_Controller 的 DWARF byte_size = 388 字节，但只读回 100 字节，缺少 288 字节。\n请增大 J-Link 读取长度（例如 mem 读取长度设为 388），否则后半段字段会被误读。"
+    }
+  ],
+  "H": [
+    {
+      "name": "bridge.scripts_dir 指向 jlink-commander/scripts",
+      "ok": true,
+      "evidence": "scripts_dir=C:\\Users\\wyxd3\\.workbuddy\\skills\\jlink-commander\\scripts"
+    },
+    {
+      "name": "bridge 复用 jlink-commander 依赖自举",
+      "ok": true,
+      "evidence": "deps.ok=True, deps={\"deps_dir\": \"C:\\\\Users\\\\wyxd3\\\\.workbuddy\\\\skills\\\\jlink-commander\\\\.deps\\\\py313\", \"vendor\": \"C:\\\\Users\\\\wyxd3\\\\.workbuddy\\\\skills\\\\jlink-commander\\\\vendor\", \"python\": \"3.13.14\", \"actions\": [], \"still_missing\": [], \"missing_at_start\": [], \"ok\": true}"
+    },
+    {
+      "name": "parse_struct_bytes 来自 jlink-commander（非复制）",
+      "ok": true,
+      "evidence": "parse_memory.__file__=C:\\Users\\wyxd3\\.workbuddy\\skills\\jlink-commander\\scripts\\parse_memory.py；parse_struct_bytes.co_filename=c:\\users\\wyxd3\\.workbuddy\\skills\\jlink-commander\\scripts\\parse_memory.py；模块=parse_memory"
+    },
+    {
+      "name": "bridge.struct_parser 端到端解析",
+      "ok": true,
+      "evidence": "byte_size=388, 字段数=104, layout_source=缓存: C:\\Users\\wyxd3\\.workbuddy\\skills\\jlink-commander\\scripts\\foc_layout_breeze_gd3000.json"
+    },
+    {
+      "name": "live-monitor 无解析代码副本",
+      "ok": true,
+      "evidence": "发现副本: 无（仅通过 bridge 复用）"
+    }
+  ]
+}

@@ -12,7 +12,8 @@ Skill 与 MCP 服务放在一起，方便统一管理、分享与协作。
 | 项目 | 说明 | 版本 | 路径 |
 |---|---|---|---|
 | **it6721-control** | ITECH IT6721 程控直流电源（0–60V/8A/180W）的 Skill + 纯标准库 MCP 服务，20 个工具、内置模拟器、三重安全边界 | `it6721-control/v1.0.0` | [`it6721-control/`](it6721-control/) |
-| **jlink-commander** | J-Link Commander 实战技巧 Skill + 纯标准库 Python MCP：烧录、不停机 NoHalt 读 RAM、同会话写 RAM 在线 A/B、DWARF 解析绝对地址、宽度读写(mem8/16/32,w1-8)、savebin/verifybin/erase、ShowHWStatus 电源预检。**禁用 J-Link GDB**。MCP 注册名 **`Jlink-Commander`**（大写 C，与系统里 `jlink` node MCP 区分） | `jlink-commander/v1.2.0` | [`jlink-commander/`](jlink-commander/) |
+| **jlink-commander** | J-Link Commander 实战技巧 Skill + 纯标准库 Python MCP：烧录、不停机 NoHalt 读 RAM、同会话写 RAM 在线 A/B、DWARF 解析绝对地址、宽度读写(mem8/16/32,w1-8)、savebin/verifybin/erase、ShowHWStatus 电源预检、故障寄存器解码、持久会话（一次 connect 不复位）。**禁用 J-Link GDB**。MCP 注册名 **`Jlink-Commander`**（大写 C，与系统里 `jlink` node MCP 区分），28 个工具 | `jlink-commander/v1.4.0`（另含 7 个尚未打 tag 的 DWARF 新工具：parse_struct/addr2line/func_info/type_tree/var_location/stack_trace/macro_info，源码共 28 个工具；详见下方验证报告） | [`jlink-commander/`](jlink-commander/) |
+| **jlink-live-monitor** | J-Link 在线监控 Skill + MCP：把 R10 时序（供电确认 → `connect(go=false)` → settle → `g` → 全程 NoHalt）固化为状态机 + 8 个工具，按 DWARF 字段名+时间戳采样、长波形 CSV/JSON 记录、在线 A/B 写读回、真转判据守卫（omega/theta 非判据）。**不重实现原子能力**，通过 `sys.path` 复用同机的 `jlink-commander`。MCP 注册名 **`Jlink-Live-Monitor`**（大写 L/M） | `0.1.0`（首版，待打 tag） | [`jlink-live-monitor/`](jlink-live-monitor/) |
 
 > 新增项目时，在仓库根目录下新建一个与项目同名的子目录，结构参照 `it6721-control/`
 > （`SKILL.md` + `README.md` + `CHANGELOG.md` + `examples/` + `references/` + `scripts/`）。
@@ -34,6 +35,47 @@ cp <项目名>/examples/*.mcp.json "$HOME/.workbuddy/<项目名>.json"
 ```
 
 然后**完全重启 WorkBuddy** → 打开**连接器管理页（右上角）→ 自定义连接器** → 找到对应服务 → 点 **Trust** 启用。
+
+---
+
+## J-Link 双 skill 专项说明（`jlink-commander` + `jlink-live-monitor`）
+
+这两个 skill 配套使用，但有明确分工，安装时有额外约束。
+
+### 分工（一个原子层，一个编排层）
+- **`jlink-commander`（原子层）**：烧录、NoHalt 读 RAM、同会话写 RAM、DWARF 地址解析、持久会话、故障寄存器解码等**原子工具**，注册名 `Jlink-Commander`，工具前缀 `mcp__Jlink-Commander__jlink_*`。
+- **`jlink-live-monitor`（编排层）**：在线监控的**状态机 + 防错守卫 + 带字段名的时间序列**，注册名 `Jlink-Live-Monitor`，工具前缀 `mcp__Jlink-Live-Monitor__monitor_*`。它**不复制、不重实现** commander 的代码。
+
+### 目录必须同级（关键）
+`jlink-live-monitor/scripts/live_monitor/bridge.py` 默认用 `../jlink-commander/scripts` 定位依赖。因此两个目录在 `~/.workbuddy/skills/` 下**必须同级**：
+
+```
+~/.workbuddy/skills/
+├── jlink-commander/        ← 先装
+└── jlink-live-monitor/     ← 后装，复用前者
+```
+
+若不同级，设环境变量 `JLINK_COMMANDER_SKILL_DIR` 指向 `jlink-commander/scripts` 的绝对路径。
+
+### 跨机器安装步骤
+1. `git clone https://github.com/BreezeKitte/Skill_MCP_MagicBox.git`
+2. 把 `jlink-commander/` 和 `jlink-live-monitor/` **两个目录一起**复制到 `~/.workbuddy/skills/`（保持同级）。
+3. 复制连接器中配置模板并改成**本机 launcher 绝对路径**：
+   - `jlink-commander/examples/jlink-commander.mcp.json` → `~/.workbuddy/Jlink-Commander.json`
+   - `jlink-live-monitor/examples/jlink-live-monitor.mcp.json` → `~/.workbuddy/Jlink-Live-Monitor.json`
+   - Windows 用 `.bat`、Linux/macOS 用 `.sh`；如需列入中央 `~/.workbuddy/mcp.json` 请手动同步。
+4. 完全重启 WorkBuddy → 连接器管理页 → 自定义连接器 → 分别 **Trust** `Jlink-Commander` 与 `Jlink-Live-Monitor`。
+5. 先跑 `jlink_selftest`（ commander ）与 `monitor_selftest`（ live-monitor，9/9 ）确认环境，再上真机。
+6. 台架动作前用 `jlink_hw_status` 或 `it6721-control` 确认供电；live-monitor 只在 `power_confirmed=true` 时启动，不碰电源。
+
+### 离线依赖的真实结论（重要）
+- `jlink-commander` 的第三方依赖是 `pywinpty`（持久会话伪终端，ABI 绑定）与 `pyelftools`（DWARF 解析）。`scripts/jlink_commander/bootstrap.py` 的 `ensure_deps()` 用 **`pip install --no-index --find-links vendor --target .deps`**（pip 不可用时回退直接解压 wheel），把依赖装进 skill 目录内的 `.deps/py3XX/`，不联网、不装系统 Python、不需管理员权限。
+- **它无法脱离 `vendor/*.whl` 离线自举**：`vendor/` 没有 wheel 时，`ensure_deps()` 直接返回 `ok=false` + 「vendor/ 下没有 wheel，无法离线自举」。因此本仓库**有意随 `jlink-commander/vendor/` 提交了 4 个 wheel**（`pyelftools-0.33-py3-none-any` + `pywinpty-3.1.2` 的 cp310/cp312/cp313 win_amd64），换机后开箱即用。`.gitignore` 排除的是运行时生成的 `.deps/`，不是 `vendor/`。
+- 若你手动剔除了 vendor wheel，则**首次使用必须先从原 skill 目录把 `vendor/` 整个复制回来，或联网执行 `pip install pyelftools pywinpty`**；否则持久会话（`jlink_session_*`）与 DWARF 解析（`jlink_dwarf_resolve`、`dwarf_layout.py`）不可用，但 `selftest`、`jlink_hw_status` 等纯标准库工具仍可工作。
+- `jlink-live-monitor` 自身无 `vendor/`，它的第三方依赖复用 `jlink-commander` 的 `vendor/` 与 `bootstrap`，同样遵循上述结论。核心逻辑只用标准库，`selftest` 不依赖上述模块也能跑。
+
+### 验证
+无真机全量测试报告见 [`jlink-live-monitor/tests/TEST_REPORT_20261120.md`](jlink-live-monitor/tests/TEST_REPORT_20261120.md)（编译/离线自举/MCP 协议/工具真数据/状态机守卫/边界/跨 skill 集成，**41/41 PASS**；机器可核验结果在 `tests/test_results.json`）。复现：`cd jlink-live-monitor/tests && python test_all.py`。
 
 ---
 
@@ -77,7 +119,8 @@ cp <项目名>/examples/*.mcp.json "$HOME/.workbuddy/<项目名>.json"
 
 ## 路线图
 
-- [x] **jlink-commander**：已将 J-Link Commander 实战技巧（NoHalt 采样 / 同会话写读 B20 / DWARF 地址重算 R6 / 禁 GDB）封装为 `jlink-commander/` 子项目（Skill + Python MCP，`jlink-commander/v1.2.0`）。MCP 注册名 `Jlink-Commander`，并提供跨平台启动器、自动探测 J-Link/Python，便于分享。v1.2.0 吸收官方 V9.88 常用命令（宽度读写、savebin/verifybin/erase、ShowHWStatus 电源预检、regs），共 13 个工具。本机另有一个第三方 npm 包 `jlink-mcp@0.8.0` 仅作通用 Commander 封装，与本 skill 互补、不冲突。
+- [x] **jlink-commander**：已将 J-Link Commander 实战技巧（NoHalt 采样 / 同会话写读 B20 / DWARF 地址重算 R6 / 禁 GDB）封装为 `jlink-commander/` 子项目（Skill + Python MCP，现有 `jlink-commander/v1.4.0`，28 个工具）。MCP 注册名 `Jlink-Commander`，并提供跨平台启动器、自动探测 J-Link/Python、vendor 离线自举，便于分享。本机另有一个第三方 npm 包 `jlink-mcp@0.8.0` 仅作通用 Commander 封装，与本 skill 互补、不冲突。
+- [x] **jlink-live-monitor**：新增在线监控编排层（R10 状态机 + g 后禁 connect/halt 守卫 + DWARF 字段名时间序列 + 真转判据守卫），复用 commander、不复制代码，8 个工具，无真机全量测试 41/41 PASS（见专项说明）。MCP 注册名 `Jlink-Live-Monitor`。
 - [x] **MCP 注册名唯一化约定**：已写入上方「版本与迭代约定」，新增 Skill/MCP 必须暴露不重名、可辨识的注册名，避免系统里多个 MCP 同名无法区分。
 - [ ] 工具声明名去重：当前 `it6721-control` 暴露为 `mcp__it6721-control__it6721_*`，服务名与工具前缀重复 `it6721`；如需更短名字可机械去掉工具声明前缀。
 - [ ] 真机写指令级实测文档（判通硬指标达成后的端到端范例）。

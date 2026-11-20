@@ -119,6 +119,117 @@ def t_dwarf_resolve(args):
     return r
 
 
+def t_parse_struct(args):
+    """按 DWARF 布局缓存把一段内存 bytes 解析成带字段名的表（不碰硬件）。
+
+    hex_data 与 mem_file 二选一；三层自检（总长不足 / 逐字段越界 / 非法 float）
+    在 parse_memory 内完成。结构名不存在给相似候选；传 axf 时强校验 sha256。
+    """
+    # 局部 import：即便 parse_memory 不可用也不拖垮其它 jlink_* 工具
+    from parse_memory import (
+        ParseError, StructNotFound, decode_hex_text, parse_struct_bytes,
+        DEFAULT_STRUCT_CACHE,
+    )
+
+    struct_name = args.get("struct_name")
+    if not struct_name:
+        raise ValueError("需提供 struct_name（如 FOC_Controller）")
+    hex_data = args.get("hex_data")
+    mem_file = args.get("mem_file")
+    if not hex_data and not mem_file:
+        raise ValueError("hex_data 与 mem_file 至少提供一个")
+
+    if mem_file:
+        if not os.path.isfile(mem_file):
+            raise ValueError("mem_file 不存在: %s" % mem_file)
+        with open(mem_file, "r", encoding="utf-8", errors="replace") as fp:
+            text = fp.read()
+        data_source = "文件: " + mem_file
+    else:
+        text = str(hex_data)
+        data_source = "hex_data"
+
+    # 容错：纯连续 hex / 0x 前缀 / "0xADDR: aa bb cc" 的 J-Link mem 输出 / 空格换行制表符
+    buf = decode_hex_text(text)
+    if not buf:
+        return {"error": "未能从输入中提取任何 hex 字节，请检查 hex_data/mem_file 格式",
+                "struct": struct_name, "data_source": data_source}
+
+    base = None
+    if args.get("base") is not None:
+        base = int(str(args["base"]), 0)
+    layout_path = args.get("layout_path") or DEFAULT_STRUCT_CACHE
+
+    try:
+        result = parse_struct_bytes(struct_name, buf, layout_path, base, args.get("axf"))
+    except StructNotFound as exc:
+        return {"error": str(exc), "struct": struct_name,
+                "available_structs": exc.available,
+                "similar_candidates": exc.candidates}
+    except ParseError as exc:
+        return {"error": str(exc), "struct": struct_name,
+                "data_source": data_source, "buffer_length": len(buf)}
+    result["data_source"] = data_source
+    return result
+
+
+# --- DWARF 扩展工具（纯静态，只读 ELF/AXF，不碰硬件）--------------------
+def t_addr2line(args):
+    """地址(十六进制) → 源文件:行号 + 所在函数名。HardFault PC 定位。"""
+    from dwarf_extended import addr2line
+    axf, addr = args.get("axf"), args.get("addr")
+    if not axf or addr is None:
+        return {"error": "需提供 axf 与 addr",
+                "hint": "addr 用 0x 前缀十六进制，如 0x0000A758；Thumb 地址传奇/偶均可"}
+    return addr2line(axf, addr)
+
+
+def t_func_info(args):
+    """函数名(子串模糊) → 入口/结束地址/size/参数/返回类型。"""
+    from dwarf_extended import func_info
+    axf, name = args.get("axf"), args.get("name")
+    if not axf or not name:
+        return {"error": "需提供 axf 与 name", "hint": "name 支持子串，如 'Foc'"}
+    return func_info(axf, name, args.get("limit", 10))
+
+
+def t_type_tree(args):
+    """类型名 → 展开 typedef/struct/union/enum/数组/位域，树形 JSON。"""
+    from dwarf_extended import type_tree
+    axf, type_name = args.get("axf"), args.get("type_name")
+    if not axf or not type_name:
+        return {"error": "需提供 axf 与 type_name", "hint": "如 'OSEK_TCB'"}
+    return type_tree(axf, type_name, args.get("max_depth", 8))
+
+
+def t_var_location(args):
+    """全局变量名 → DWARF location 表达式可读描述。"""
+    from dwarf_extended import var_location
+    axf, var_name = args.get("axf"), args.get("var_name")
+    if not axf or not var_name:
+        return {"error": "需提供 axf 与 var_name", "hint": "如 'OSEK_NumTasks'"}
+    return var_location(axf, var_name, args.get("limit", 8))
+
+
+def t_stack_trace(args):
+    """CFI 帧布局描述（静态）；逐帧展开需实时寄存器+栈内存快照。"""
+    from dwarf_extended import stack_trace
+    axf, pc = args.get("axf"), args.get("pc")
+    if not axf or pc is None:
+        return {"error": "需提供 axf 与 pc", "hint": "pc 用 0x 前缀十六进制，如 0x0000A758"}
+    return stack_trace(axf, pc, args.get("regs"), args.get("mem_dump"),
+                       args.get("mem_base"), args.get("max_frames", 8))
+
+
+def t_macro_info(args):
+    """探测 .debug_macro/.debug_macinfo；不存在明确提示需 -g3 重编。"""
+    from dwarf_extended import macro_info
+    axf = args.get("axf")
+    if not axf:
+        return {"error": "需提供 axf", "hint": "宏信息需 -g3 编译"}
+    return macro_info(axf)
+
+
 def _regions_from_args(args):
     """从 axf+DWARF 自动建地区，或从显式 addr_map 建地区。返回 [(name,addr,len)]。"""
     axf = args.get("axf")
@@ -507,6 +618,69 @@ TOOLS = [
          "globals": {"type": "object", "description": "{全局名: 静态类型名或 null}"},
          "member_paths": {"type": "object", "description": "{全局名: [[label,[path...]],...]}"},
          "names": {"type": "array", "items": {"type": "string"}, "description": "仅解析这些全局的基址"}}}},
+    {"name": "jlink_parse_struct",
+     "description": "按 DWARF 布局缓存把一段内存解析成带字段名的表（不碰硬件）：hex_data 或 mem_file 二选一。"
+                    "三层自检：buffer 总长不足 / 逐字段越界 / 非法 float(NaN/Inf/|v|>1e6) 均明确报错或警告，"
+                    "不再手算 offset。结构名输错会给出相似候选；传 axf 时校验布局缓存里的 sha256，不一致坚决拒绝。"
+                    "返回每个字段的 name/type/value/display/offset/offset_hex/address 及顶层 warnings。",
+     "inputSchema": {"type": "object", "properties": {
+         "struct_name": {"type": "string", "description": "结构体名，如 FOC_Controller（必填）"},
+         "hex_data": {"type": "string", "description": "hex 字符串，容错：纯连续 hex、0x 前缀、J-Link mem 输出 '0xADDR: aa bb cc'、空格/换行/制表符"},
+         "mem_file": {"type": "string", "description": "含 J-Link mem 读回文本的文件路径（与 hex_data 二选一）"},
+         "layout_path": {"type": "string", "description": "结构布局缓存 JSON（默认 scripts/foc_layout_breeze_gd3000.json）"},
+         "base": {"type": "string", "description": "读回起始地址如 0x20000364，仅用于显示字段地址"},
+         "axf": {"type": "string", "description": "可选：提供时校验布局缓存里的 axf sha256，不一致明确拒绝"}},
+         "required": ["struct_name"]}},
+    {"name": "jlink_addr2line",
+     "description": "地址→源文件:行号+所在函数名（.debug_line line program，纯静态不碰硬件）。"
+                    "Cortex-M Thumb 地址传奇/偶均可；返回 file/line/column/function/decl_line/compile_unit。"
+                    "HardFault PC 定位最实用。",
+     "inputSchema": {"type": "object", "properties": {
+         "axf": {"type": "string", "description": ".axf/.elf 路径"},
+         "addr": {"type": "string", "description": "十六进制地址，如 0x0000A758"}},
+         "required": ["axf", "addr"]}},
+    {"name": "jlink_func_info",
+     "description": "函数名（支持子串模糊）→ 入口/结束地址/size/参数名与类型/返回类型。"
+                    "从 DWARF subprogram DIE 提取，并与 .symtab 交叉核对（Thumb 位归一化）。纯静态。",
+     "inputSchema": {"type": "object", "properties": {
+         "axf": {"type": "string"},
+         "name": {"type": "string", "description": "函数名或子串"},
+         "limit": {"type": "integer", "description": "最多返回条数（默认 10）"}},
+         "required": ["axf", "name"]}},
+    {"name": "jlink_type_tree",
+     "description": "类型名 → 完整展开 typedef/struct/union/enum/数组/位域，输出树形 JSON"
+                    "（含成员 offset/size/位宽）。匿名结构通过 typedef 定位；自引用有深度截断。纯静态。",
+     "inputSchema": {"type": "object", "properties": {
+         "axf": {"type": "string"},
+         "type_name": {"type": "string", "description": "类型名或子串，如 OSEK_TCB"},
+         "max_depth": {"type": "integer", "description": "最大展开深度（默认 8）"}},
+         "required": ["axf", "type_name"]}},
+    {"name": "jlink_var_location",
+     "description": "全局变量名 → DWARF location 表达式可读描述：.data/.bss 绝对地址+section，"
+                    "或寄存器/帧基址偏移/位置列表。优化后位置随 PC 变化会明确说明，不伪造。纯静态。",
+     "inputSchema": {"type": "object", "properties": {
+         "axf": {"type": "string"},
+         "var_name": {"type": "string", "description": "变量名或子串"},
+         "limit": {"type": "integer", "description": "最多返回条数（默认 8）"}},
+         "required": ["axf", "var_name"]}},
+    {"name": "jlink_stack_trace",
+     "description": "给定 PC 的 CFI 帧布局描述（基于 .debug_frame，纯静态）："
+                    "FDE 范围、CIE 对齐因子/返回地址寄存器、CFA 规则与已保存寄存器。"
+                    "注意：逐帧回溯必须实时寄存器+栈内存，本工具接收 regs/mem_dump 作为可选输入，"
+                    "不假装能脱离硬件完成完整回溯。",
+     "inputSchema": {"type": "object", "properties": {
+         "axf": {"type": "string"},
+         "pc": {"type": "string", "description": "故障 PC，0x 前缀十六进制"},
+         "regs": {"type": "object", "description": "可选寄存器快照，如 {\"13\":\"0x20001000\",\"14\":\"0x0000A75B\"}"},
+         "mem_dump": {"type": "string", "description": "可选栈内存 hex 文本"},
+         "mem_base": {"type": "string", "description": "mem_dump 对应起始地址"},
+         "max_frames": {"type": "integer", "description": "最多描述帧数（默认 8）"}},
+         "required": ["axf", "pc"]}},
+    {"name": "jlink_macro_info",
+     "description": "探测 .debug_macro/.debug_macinfo 是否存在；不存在明确返回需用 -g3 重新编译，不伪造宏。纯静态。",
+     "inputSchema": {"type": "object", "properties": {
+         "axf": {"type": "string"}},
+         "required": ["axf"]}},
     {"name": "jlink_nohalt_sample",
      "description": "稳态 NoHalt 采样（核心技巧）：connect→g→Sleep(init_ms)→[w4 在线单变量]→循环(Sleep+mem NoHalt)→q。默认不 halt 内核（B22）。支持 axf+regions_spec 自动建地区，或显式 addr_map。可选 decode 字段表把原始字节解成数值。碰真机。",
      "inputSchema": {"type": "object", "properties": {
@@ -726,6 +900,13 @@ DISPATCH = {
     "jlink_exec": t_exec,
     "jlink_flash": t_flash,
     "jlink_dwarf_resolve": t_dwarf_resolve,
+    "jlink_parse_struct": t_parse_struct,
+    "jlink_addr2line": t_addr2line,
+    "jlink_func_info": t_func_info,
+    "jlink_type_tree": t_type_tree,
+    "jlink_var_location": t_var_location,
+    "jlink_stack_trace": t_stack_trace,
+    "jlink_macro_info": t_macro_info,
     "jlink_nohalt_sample": t_nohalt_sample,
     "jlink_write_ram": t_write_ram,
     "jlink_read_memory": t_read_memory,

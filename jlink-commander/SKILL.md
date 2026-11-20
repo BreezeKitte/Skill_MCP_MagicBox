@@ -71,6 +71,16 @@ verifybin/erase、ShowHWStatus、regs/断点、RSetType/exec 等常用命令）�
   脏状态，`g` 恢复 800ms 内即 LOCKUP（`RCM_SSRS=0x200`），比复位更糟。
   脚本仅留作证伪档案：`scripts/attach_noreset_DISPROVED.JLinkScript`。
 - **地址靠 DWARF**（R6）：改结构后旧地址漂移，必须用 `jlink_dwarf_resolve` 重算，禁止写死。
+- **🔴 字段偏移禁止手算（R12，2026-11-20 血泪铁律）**：读回 hex dump 后，**绝对不许手工数
+  十六进制字节算字段 offset**——已在 s_foc / observer_state / startup_state 上各错一次
+  （偏移 4 字节），直接造出"电压偏置 −0.86V"这种不存在的根因，浪费大量上电轮次。
+  必须用 `scripts/parse_memory.py` 从 DWARF 自动解析：
+  ```bash
+  python3 scripts/parse_memory.py <hex字符串或mem读回文件> <结构体名> --base 0xADDR [--axf ../xxx.axf]
+  ```
+  自带三层自检：①长度不足明确报"缺 N 字节"（不再有 buffer 越界误判）②逐字段越界检查
+  ③float NaN/Inf/|v|>1e6 当场警告。改了 axf 必须重生成 `foc_layout_*.json`（带 axf sha256，
+  不一致会拒绝解析）。详见 `scripts/STRUCT_PARSE_README.md`。
 - **电源归 it6721-control 管**：本 skill 不碰程控电源；台架动作前/后由 it6721-control
   确保 `output=false` 并读回 `link_lost=false`。任何烧录/写 RAM 前先确认前置条件
   （镜像存在且 sha 一致、接线正确、电源状态已知）。
@@ -87,6 +97,26 @@ verifybin/erase、ShowHWStatus、regs/断点、RSetType/exec 等常用命令）�
   使用；**电机 ISR 活跃时禁用**（B22：halt → PDB SEQERR 伪影）。
 - **烧录后必做 R6 读回校验**：`jlink_flash` 之后立即 `jlink_verify_flash`（.hex 自动逐记录
   比对），`all_match=true` 才判有效；任一条不符立即停，不轻信 "loadfile 成功"。
+
+## 在线读结构体的标准流程（R10 + DWARF 闭环，必须照做）
+读运行时结构体字段（如 s_foc / 观测器 / 状态机）时，按顺序执行，任一环节跳过都会重蹈覆辙：
+
+1. **确认前置**：先读结构 byte_size（`python3 scripts/dwarf_layout.py <axf> <结构名>`），
+   记下要读多少字节。**读的长度必须 ≥ byte_size**——只读一半然后解析是反复踩的坑。
+2. **R10 时序**（先上电 halt、后释放）：
+   - 电源 `output=true`，等电压稳定；
+   - `jlink_session_open(go=false)` → CPU halt 在复位向量（Regs 验证 PC/CycleCnt）；
+   - 同会话 `Sleep 1500~2000` 等电源/预驱稳；
+   - 同会话 `session_exec(["g"])` 释放，**之后全程 NoHalt 读写，绝不 connect/halt**。
+3. **读内存**：`mem 0xBASE,<byte_size+余量> NoHalt`（一个结构一次读全，不要分多次拼）。
+4. **解析**：`python3 scripts/parse_memory.py <hex> <结构名> --base 0xBASE`——
+   带字段名+类型输出，自检会拦住长度不足/NaN。
+5. **判断可信度**：观测器 `omega/theta`、状态 `appState` **不是"电机真转"的判据**；
+   真转只认 Hall 位按时间连续翻转 + 用户现场看/听（R11 铁律）。
+
+⚠ 典型反面案例（本 skill 诞生原因）：手算 offset 把 previous_applied_voltage 读成 step_count，
+造出"−0.86V 电压偏置"假根因；把 observer theta 读成 40（角度不可能 40，当时没警觉）。
+用上面流程可完全避免。
 
 ## Notes
 - MCP 服务为纯标准库 Python（仅 DWARF 解析可选依赖 pyelftools），与 it6721-control 同范式。

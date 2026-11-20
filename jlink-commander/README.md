@@ -44,13 +44,20 @@ cp jlink-commander/examples/jlink-commander.mcp.json "$HOME/.workbuddy/Jlink-Com
 
 ---
 
-## 工具清单（21 个）
+## 工具清单（28 个）
 
 | 工具 | 碰真机？ | 作用 |
 |---|---|---|
 | `jlink_selftest` | 否 | 环境自检：JLink.exe 是否存在、版本探针、pyelftools 就绪 |
 | `jlink_build_script` | 否 | 按参数生成 Commander 脚本文本（不执行），便于审阅 |
 | `jlink_dwarf_resolve` | 否（只读文件） | 解析 .axf/.elf，取全局基址 + 成员绝对地址（R6） |
+| `jlink_parse_struct` | 否 | 按 DWARF 布局缓存把内存 bytes 解析成带字段名的表（三层自检，不碰硬件） |
+| `jlink_addr2line` | 否 | 地址→源文件:行号+函数名（HardFault PC 定位，纯静态） |
+| `jlink_func_info` | 否 | 函数名→入口/结束地址/size/参数/返回类型（DWARF + symtab 交叉核对） |
+| `jlink_type_tree` | 否 | 类型名→展开 typedef/struct/union/enum/数组/位域树（含 offset/size） |
+| `jlink_var_location` | 否 | 全局变量名→DWARF location 可读描述（绝对地址/寄存器/帧偏移） |
+| `jlink_stack_trace` | 否 | 给定 PC 的 CFI 帧布局描述（.debug_frame，不假装脱离硬件完整回溯） |
+| `jlink_macro_info` | 否 | 探测 .debug_macro/.debug_macinfo，缺失明确提示需 -g3 重编译 |
 | `jlink_flash` | 是 | `connect → r → loadfile → r → g` 烧录 |
 | `jlink_nohalt_sample` | 是 | 稳态 NoHalt 采样，可选同会话 `writes` 做 A/B，输出 CSV/JSON |
 | `jlink_write_ram` | 是 | 同会话写 RAM 字并读回校验（B20）；`width` 1/2/4/8 → w1/w2/w4/w8 |

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "Jlink-Live-Monitor": {
+      "command": "<本机绝对路径>/jlink-live-monitor/scripts/jlink_live_monitor_mcp_launcher.bat",
+      "args": [],
+      "env": {}
+    }
+  },
+  "_note": {
+    "command": "把 <本机绝对路径> 换成实际路径；Windows 用 .bat，Linux/macOS 用 .sh。",
+    "dependency": "两个 skill 必须放在同一个 skills/ 目录下（jlink-commander 与 jlink-live-monitor 同级），bridge.py 会用 ../jlink-commander/scripts 自动找到依赖。",
+    "override": "若目录不同级，可设 env.JLINK_COMMANDER_SKILL_DIR 为 jlink-commander/scripts 的绝对路径。"
+  }
+}
