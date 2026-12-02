@@ -1,0 +1,14 @@
+- insert:
+    - id: jlink-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: Jlink-MCP
+        transport: stdio
+        command: 'C:\Users\wyxd3\AppData\Local\Programs\Python\Python312\python.exe'
+        args:
+          - 'C:\Users\wyxd3\.dsh\skills\jlink-mcp\scripts\jlink_mcp.py'
+        cwd: 'C:\Users\wyxd3\.dsh\skills\jlink-mcp\scripts'
+        env:
+          PYTHONUTF8: '1'
+        failOnStartupError: true
+        startupTimeoutMs: 30000

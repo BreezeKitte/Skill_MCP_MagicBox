@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "J-Link MCP",
+    "description": "One J-Link server, 16 tools: cmd_* for flashing, CPU control and DWARF address resolution, hss_* for microsecond high-speed waveform sampling, plus route, RTT and SystemView channels."
+  }
+}

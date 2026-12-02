@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Bench power supply">
+  <rect x="6" y="9.5" width="24" height="17.5" rx="2.5" fill="none" stroke="#5B7C99" stroke-width="2"/>
+  <path d="M11 22.5a7 7 0 0 1 14 0" fill="none" stroke="#5B7C99" stroke-width="2"/>
+  <path d="M18 22.5 22.2 18.4" fill="none" stroke="#D08B2E" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="18" cy="22.5" r="1.5" fill="#D08B2E"/>
+  <circle cx="11" cy="30.5" r="1.8" fill="#5B7C99"/>
+  <circle cx="25" cy="30.5" r="1.8" fill="#5B7C99"/>
+</svg>

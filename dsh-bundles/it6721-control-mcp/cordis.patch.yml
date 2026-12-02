@@ -1,0 +1,14 @@
+- insert:
+    - id: it6721-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: it6721-control
+        transport: stdio
+        command: 'C:\Users\wyxd3\AppData\Local\Programs\Python\Python312\python.exe'
+        args:
+          - 'C:\Users\wyxd3\.dsh\skills\it6721-control\scripts\it6721_mcp.py'
+        cwd: 'C:\Users\wyxd3\.dsh\skills\it6721-control\scripts'
+        env:
+          PYTHONUTF8: '1'
+        failOnStartupError: true
+        startupTimeoutMs: 30000

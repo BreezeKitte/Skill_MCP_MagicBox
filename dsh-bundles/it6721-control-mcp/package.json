@@ -1,0 +1,23 @@
+{
+  "name": "breeze-it6721-control-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Connects the ITECH IT6721 bench power supply MCP server (it6721-control) to DSH.",
+  "type": "module",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "install.ps1",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

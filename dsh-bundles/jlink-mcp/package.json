@@ -1,0 +1,23 @@
+{
+  "name": "breeze-jlink-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Connects the unified J-Link MCP server (Jlink-MCP) to DSH: cmd_* for flash/CPU control and hss_* for high-speed sampling.",
+  "type": "module",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "install.ps1",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

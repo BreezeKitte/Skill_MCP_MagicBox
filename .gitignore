@@ -26,3 +26,5 @@ Thumbs.db
 *.bak
 *~
 *.swp
+# ---------- 已退役的 bundle（保留在本机，不入库） ----------
+dsh-bundles/_retired/

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Live signal sampling">
+  <path d="M5.5 26.5h5l3.2-9.2 5 15 4.2-10.4h4.1" fill="none" stroke="#2F8F6B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30.5" cy="21.9" r="1.9" fill="#2F8F6B"/>
+  <rect x="5.5" y="24.7" width="3.6" height="3.6" rx="0.8" fill="#5B7C99"/>
+</svg>

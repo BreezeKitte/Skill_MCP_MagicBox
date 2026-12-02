@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "IT6721 power supply",
+    "description": "Drives the ITECH IT6721 bench supply (0-60 V / 0-8 A) through 20 MCP tools: setpoints, output on/off, auto-tune and sequence scans, CSV logging, plus a hardware-free simulator."
+  }
+}

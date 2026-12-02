@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "J-Link MCP",
+    "description": "单一 J-Link 服务器、16 个工具：cmd_* 负责烧录、CPU 控制与 DWARF 地址解析，hss_* 负责微秒级高速波形采样，另有自动路由、RTT 与 SystemView 通道。"
+  }
+}
