@@ -1,0 +1,23 @@
+{
+  "dll": "C:/Program Files/SEGGER\\JLink_V988\\JLink_x64.dll",
+  "dll_ver": 98800,
+  "sample_count": 3104,
+  "measured_rate_hz": 7748.2,
+  "series_len": 3104,
+  "nonzero_tick_samples": 3104,
+  "first": [
+    1,
+    15600,
+    0
+  ],
+  "last": [
+    2,
+    21787,
+    398044
+  ],
+  "tick_monotonic": true,
+  "state_range": [
+    1,
+    2
+  ]
+}

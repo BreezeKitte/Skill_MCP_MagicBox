@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "Jlink-HSS": {
+      "command": "<本机绝对路径>/jlink-live-monitor/scripts/jlink_hss_only_launcher.bat",
+      "args": [],
+      "env": {}
+    }
+  },
+  "_note": {
+    "command": "Windows 用 .bat，Linux/macOS 用 .sh；改成你本机 launcher 绝对路径后在连接器页 Trust。",
+    "scope": "轻量模式：只暴露 hss_session_start / hss_capture / hss_stop 三个工具，不加载 jlink-commander bridge，不需要 pywinpty / pyelftools。适合拷给其他人只做高速波形采样。",
+    "dll": "要求目标机已装 SEGGER J-Link 软件包；DLL 不在默认目录时给 env 加 JLINK_DLL_PATH。",
+    "coexist": "完整版 Jlink-Live-Monitor 与本轻量实例可共存于 MCP 配置，但 DLL 独占探针，同一时刻只能用一条通道。"
+  }
+}

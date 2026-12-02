@@ -1,6 +1,16 @@
 # CHANGELOG
 
 ## 1.2.0 (2026-12-02, 自包含：两个后端并入 _backend/)
+- **单一引擎版本（用户硬要求）**：Commander(`JLink.exe`)、HSS(`JLink_x64.dll`)、后续 RTT/SystemView，
+  必须来自**同一个已安装版本，且是最新版本**。
+  - 修复 `find_jlink_dll._version()`：`\d{5,}` 匹配不到 `JLink_V988`，全部安装被判版本 0，
+    排序退化 => HSS 曾选 V8.88 而 Commander 跑 V9.88。
+  - `jlink_mcp.py` 由 `resolve_exe()` 取最新安装，把 `JLINK_DLL_PATH` 钉成同目录 `JLink_x64.dll`。
+- **HSS settle 修复**：`attach=true` 原先不 settle，而 `Connect` 仍复位目标 => 采到未初始化 `.bss`
+  （全 0，曾被误判为"HSS 读不到 RAM"）。现两条路径都先 `settle_ms` 再 `Go`。
+- 并入的 `jlink-live-monitor` 由仓库旧版 0.1.0 换成 0.2.7（0.1.0 缺 `t_hss_*`）。
+- 真机验收见 `verification/v1.2.0_report.md`。
+
 
 - 用户要求：把 jlink_mcp.py 内部依赖的 jlink-commander/scripts 与 jlink-live-monitor/scripts
   合并进 Jlink-MCP，使这两个 skill 可以删除。

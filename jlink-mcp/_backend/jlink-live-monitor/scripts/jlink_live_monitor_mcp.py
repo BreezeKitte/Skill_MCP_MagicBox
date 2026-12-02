@@ -17,20 +17,28 @@
   R12  读的长度一律从 DWARF byte_size 取，禁止手算（复用 parse_memory 三层自检）。
 """
 import json
+import math
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from live_monitor import bridge
+# v0.2.6 轻量模式：只注册 HSS 工具，绝不加载 jlink-commander bridge。
+# 用法：launcher 传 --hss-only，或设环境变量 JLINK_HSS_ONLY=1。
+HSS_ONLY = ("--hss-only" in sys.argv) or os.environ.get("JLINK_HSS_ONLY") == "1"
+
 from live_monitor.state import (MonitorSession, StateError, NoHaltViolation,
                                  RUNNING, STOPPED)
 from live_monitor.sampling import (build_regions, capture_series, write_record_files,
                                     make_ab_write)
 from live_monitor import selftest as selftest_mod
+from live_monitor import hss as hss_mod
 
 # 会话注册表（MCP server 进程内；重启后丢失，status 会如实报告）
 _MONITORS = {}
+# HSS 会话注册表：DLL 直连独占探针，与 _MONITORS 的 Commander 会话二选一
+_HSS_SESSIONS = {}
 
 
 class JLinkBackend:
@@ -62,7 +70,12 @@ def _get_monitor(sid):
 
 
 def _deps(args):
-    """惰性加载复用模块；返回打包好的 m。"""
+    """惰性加载复用模块；返回打包好的 m。HSS-only 模式禁止调用。"""
+    global bridge
+    if HSS_ONLY:
+        raise RuntimeError("HSS-only 模式不加载 jlink-commander bridge；请只用 hss_* 工具。")
+    from live_monitor import bridge as _bridge
+    bridge = _bridge   # 慢通道函数仍按原名引用，必须先经 _deps 注入
     return bridge.load()
 
 
@@ -296,6 +309,203 @@ def t_guard(args):
 
 
 # --------------------------------------------------------------------------
+# HSS（DLL 直连高速采样）工具
+# --------------------------------------------------------------------------
+def t_hss_session_start(args):
+    """DLL 直连 + R10 时序 + HSS GetCaps。独占探针，与 Commander 会话二选一。"""
+    sid = args.get("session_id") or "hss_default"
+    if sid in _HSS_SESSIONS:
+        raise hss_mod.HssError("HSS 会话 %r 已存在，请先 hss_stop。" % sid)
+    if _MONITORS:
+        raise hss_mod.HssError(
+            "存在 Commander 监控会话 %s —— DLL 直连独占探针，不能并存。"
+            "请先 monitor_stop 全部 Commander 会话再开 HSS。" % list(_MONITORS))
+    sess = hss_mod.HssSession(
+        dll_path=args.get("dll_path"),
+        device=args.get("device", "S32K144"),
+        iface=int(args.get("iface", 1)),
+        speed_khz=int(args.get("speed", 4000)),
+        settle_ms=int(args.get("settle_ms", 1800)),
+        power_confirmed=bool(args.get("power_confirmed")),
+        reset_type=int(args.get("reset_type", hss_mod.RESET_TYPE_NORMAL)),
+        serial_number=args.get("serial_number"),
+        attach=bool(args.get("attach", False)),
+    )
+    try:
+        started = sess.start()
+        started["capabilities"] = sess.capabilities()
+    except Exception:
+        try:
+            sess.close()
+        except Exception:
+            pass
+        raise
+    _HSS_SESSIONS[sid] = sess
+    started["session_id"] = sid
+    started["iron_rule"] = ("HSS 独占探针；先播种 R10 时序再采样；"
+                            "采样率上限看探针型号（普通 1 kHz / Pro >10 kHz，R15）")
+    return started
+
+
+def _hss_safe_value(v):
+    """把 parse_memory 的 row value 收敛成 JSON/CSV 可用的标量。"""
+    if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+        return "NaN" if math.isnan(v) else ("+Inf" if v > 0 else "-Inf")
+    if isinstance(v, (str, int, float, bool)) or v is None:
+        return v
+    return str(v)
+
+
+def t_hss_capture(args):
+    """HSS 采集：blocks 可为 [(addr,nbytes),...] 或 [{addr,num_bytes,struct,...}]。
+
+    v0.2.2：给 struct 时按 DWARF 布局缓存解析命名字段（复用 parse_memory.parse），
+    并对长度做 byte_size 校验（R12），CSV 直接输出字段名，不再只给 block0 十六进制。
+    """
+    sid = args.get("session_id") or "hss_default"
+    sess = _HSS_SESSIONS.get(sid)
+    if sess is None:
+        raise hss_mod.HssError("HSS 会话 %r 不存在，请先 hss_session_start。" % sid)
+    blocks_raw = args.get("blocks") or []
+    if not blocks_raw:
+        raise ValueError("blocks 不能为空：HSS 至少采样 1 个内存块")
+    blocks = []
+    region_meta = []
+    for b in blocks_raw:
+        if isinstance(b, dict):
+            addr = b.get("addr")
+            if addr is None:
+                raise ValueError("blocks[] 需给 addr（0x 十六进制）")
+            explicit = b.get("num_bytes") or b.get("length")
+            nbytes = int(explicit) if explicit else 4
+            blocks.append((int(addr, 0) if isinstance(addr, str) else int(addr), nbytes))
+            region_meta.append({"addr": addr, "num_bytes": nbytes,
+                                "struct": b.get("struct"), "name": b.get("name"),
+                                "explicit_nbytes": bool(explicit)})
+        else:
+            addr, nbytes = b
+            blocks.append((int(addr, 0) if isinstance(addr, str) else int(addr), int(nbytes)))
+            region_meta.append({"addr": addr, "num_bytes": int(nbytes)})
+    # v0.2.2：若指定 struct，先用 DWARF 布局缓存校验/补全长度（R12），并只加载一次布局。
+    parse_layouts = {}
+    pm = None
+    struct_indices = [i for i, meta in enumerate(region_meta) if meta.get("struct")]
+    if struct_indices:
+        pm = _deps(args)["parse_memory"]
+        axf = args.get("axf")
+        layout_path = args.get("layout_path") or pm.DEFAULT_STRUCT_CACHE
+        for idx in struct_indices:
+            meta = region_meta[idx]
+            layout, source = pm.load_layout_for_struct(meta["struct"], layout_path, axf)
+            byte_size = int(layout.get("byte_size") or 0)
+            if byte_size <= 0:
+                raise ValueError("结构 %s 的布局缺 byte_size，拒绝按猜测定长" % meta["struct"])
+            if not meta["explicit_nbytes"]:
+                blocks[idx] = (blocks[idx][0], byte_size)
+                meta["num_bytes"] = byte_size
+            elif blocks[idx][1] < byte_size:
+                raise ValueError(
+                    "block%d 长度 %d < %s 的 byte_size %d（R12：长度必须从 DWARF 取）"
+                    % (idx, blocks[idx][1], meta["struct"], byte_size))
+            parse_layouts[idx] = {"layout": layout, "source": source, "byte_size": byte_size}
+
+    period_us = int(args.get("period_us", 1000))
+    timestamps = bool(args.get("timestamps", True))
+    started = sess.hss_start(blocks, period_us=period_us, timestamps=timestamps)
+
+    # v0.2.4：用 hss_stream 连续读生成器（按 µs 时间戳逐帧吐出，不丢帧）。
+    duration_s = float(args.get("duration_s", 1.0))
+    max_samples = int(args.get("max_samples", 256))
+    measured_start = time.perf_counter()
+    collected = list(sess.hss_stream(duration_s=duration_s, poll_interval_s=0.002,
+                                     max_samples=max_samples))
+    wall_s = time.perf_counter() - measured_start
+    sess.hss_stop()
+
+    # v0.2.2：按已加载一次的 DWARF 布局解析命名字段，CSV 也直接写字段名。
+    fields_out = []
+    parsed_values = []
+    value_keys = []
+    for idx, info in parse_layouts.items():
+        meta = region_meta[idx]
+        probe = pm.parse(info["layout"], bytes(info["byte_size"]), blocks[idx][0])
+        for row in probe:
+            key = row["path"] if len(struct_indices) == 1 else \
+                  ("%s.%s" % (meta.get("name") or ("block%d" % idx), row["path"]))
+            value_keys.append(key)
+            fields_out.append({"block": idx, "addr": meta["addr"],
+                               "struct": meta["struct"], "key": key,
+                               "path": row["path"], "offset": row["offset"],
+                               "type": row["type"], "source": info["source"]})
+        for s in collected:
+            raw = s["blocks"][idx]
+            for row in pm.parse(info["layout"], raw, blocks[idx][0]):
+                key = row["path"] if len(struct_indices) == 1 else \
+                      ("%s.%s" % (meta.get("name") or ("block%d" % idx), row["path"]))
+                s.setdefault("_named", {})[key] = _hss_safe_value(row["value"])
+    for s in collected:
+        parsed_values.append(s.get("_named", {}) or
+                             {"block%d" % k: v.hex() for k, v in enumerate(s["blocks"])})
+    # region 描述：有 struct 的块写字段名，其余块写 blockN 十六进制列。
+    rec_regions = []
+    for i, meta in enumerate(region_meta):
+        if i in parse_layouts:
+            rec_regions.append({"region": meta.get("name") or meta["addr"],
+                                "fields": [{"key": f["key"]} for f in fields_out
+                                           if f["block"] == i]})
+        else:
+            rec_regions.append({"region": meta.get("name") or meta["addr"],
+                                "fields": [{"key": "block%d" % i}]})
+
+    preview_n = int(args.get("preview", 20))
+    preview = []
+    for i, s in enumerate(collected[:preview_n]):
+        # bytes 不能进 JSON-RPC 响应：预览统一改十六进制字符串（v0.2.2 修复）。
+        item = {"timestamp_us": s.get("timestamp_us"),
+                "blocks": [v.hex() for v in s["blocks"]]}
+        if parsed_values[i] and not any(k.startswith("block") for k in parsed_values[i]):
+            item["fields"] = parsed_values[i]
+        preview.append(item)
+    result = {
+        "session_id": sid,
+        "requested": started,
+        "sample_count": len(collected),
+        "wall_s": round(wall_s, 3),
+        "measured_rate_hz": round(len(collected) / wall_s, 1) if wall_s > 0 else None,
+        "regions": region_meta,
+        "fields": fields_out,
+        "series": preview,
+        "series_truncated": len(collected) > preview_n,
+        "field_parse": {"enabled": bool(parse_layouts), "layouts": {
+            str(i): info["source"] for i, info in parse_layouts.items()}},
+        "iron_rule": "时间戳为 HSS 硬件采样时刻；采样率上限受探针型号限制（R15）；"
+                     "同一会话内可反复 stop/start 采样，不重连、不复位 MCU",
+    }
+    path = args.get("path")
+    if path:
+        from live_monitor.sampling import write_record_files
+        rec = {"regions": rec_regions,
+               "series": [{"frame": i,
+                           "t_ms": round((s.get("timestamp_us") or 0) / 1000.0, 3),
+                           "timestamp": s.get("timestamp_us"),
+                           "values": parsed_values[i],
+                           "raw_hex": {}} for i, s in enumerate(collected)]}
+        result["files"] = write_record_files(rec, path, fmt=args.get("fmt", "both"))
+    return result
+
+
+def t_hss_stop(args):
+    sid = args.get("session_id") or "hss_default"
+    sess = _HSS_SESSIONS.pop(sid, None)
+    if sess is None:
+        return {"session_id": sid, "closed": False, "note": "会话不存在"}
+    res = sess.status()
+    sess.close()
+    res["closed"] = True
+    return res
+
+
+# --------------------------------------------------------------------------
 # MCP tools/list + stdio JSON-RPC 2.0（与 Jlink-Commander 同范式）
 # --------------------------------------------------------------------------
 TOOLS = [
@@ -369,7 +579,41 @@ TOOLS = [
     {"name": "monitor_status",
      "description": "查看监控会话状态（存活/状态/已执行命令/被拦截命令）。不传 session_id 列出全部。不碰真机。",
      "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}}}},
+    {"name": "hss_session_start",
+     "description": "【HSS 高速采样】DLL 直连，connect 复位一次后全程不复位；独占探针。需 power_confirmed=true。速率上限看探针型号，商用需 SEGGER SDK 许可。",
+     "inputSchema": {"type": "object", "properties": {
+         "session_id": {"type": "string"},
+         "power_confirmed": {"type": "boolean", "description": "确认目标已供电（必须显式 true）"},
+         "device": {"type": "string"}, "iface": {"type": "integer", "description": "SWD=1(默认)/JTAG=0"},
+         "speed": {"type": "integer", "description": "SWD kHz"},
+         "settle_ms": {"type": "integer"},
+         "reset_type": {"type": "integer", "description": "0=NORMAL(默认, connect 时复位一次拿确定起点)；7=ADI_HALT_AFTER_KERNEL(也会 SYSRESETREQ, 不是 No reset)"},
+         "serial_number": {"type": "integer", "description": "可选，按 USB SN 选择探针（用 ExecCommand SelectProbe，不用会挂死的 EMU_SelectByUSBSN）"},
+         "attach": {"type": "boolean", "description": "True=免复位附着到正在跑的固件（ForceAttachTarget=1，跳过 halt/RAM 初始化）；禁止用于烧录。默认 false"},
+         "dll_path": {"type": "string", "description": "可选，指定 JLink_x64.dll 路径"}},
+         "required": ["power_confirmed"]}},
+    {"name": "hss_capture",
+     "description": "【HSS 采集】后台定时采样内存块，µs 时间戳+实测帧率；可反复 stop/start 不重连。给 struct+axf 才启用 DWARF 命名解析；path 落盘 CSV/JSON。",
+     "inputSchema": {"type": "object", "properties": {
+         "session_id": {"type": "string"},
+         "blocks": {"type": "array", "description": "[{addr,num_bytes,struct?,name?}] 或 [[addr,nbytes],...]"},
+         "period_us": {"type": "integer", "description": "采样周期微秒，如 100=10kHz(需 Pro/Ultra+)"},
+         "timestamps": {"type": "boolean", "description": "是否带 µs 时间戳，默认 true"},
+         "duration_s": {"type": "number", "description": "采集时长秒"},
+         "max_samples": {"type": "integer", "description": "单次 Read 上限，默认 256"},
+         "preview": {"type": "integer", "description": "响应里回传的样本预览数，默认 20"},
+         "axf": {"type": "string", "description": "可选，AXF 路径，用于 DWARF 布局缓存 sha256 校验"},
+         "layout_path": {"type": "string", "description": "可选，结构布局缓存 JSON；省略用 parse_memory 默认缓存"},
+         "path": {"type": "string", "description": "可选，CSV/JSON 输出前缀"},
+         "fmt": {"type": "string", "enum": ["csv", "json", "both"]}},
+         "required": ["blocks"]}},
+    {"name": "hss_stop",
+     "description": "关闭 HSS 会话并释放探针。",
+     "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}}}},
 ]
+
+if HSS_ONLY:
+    TOOLS = [t for t in TOOLS if t["name"].startswith("hss_")]
 
 DISPATCH = {
     "monitor_selftest": t_selftest,
@@ -380,6 +624,9 @@ DISPATCH = {
     "monitor_guard": t_guard,
     "monitor_stop": t_stop,
     "monitor_status": t_status,
+    "hss_session_start": t_hss_session_start,
+    "hss_capture": t_hss_capture,
+    "hss_stop": t_hss_stop,
 }
 
 
@@ -402,7 +649,7 @@ def handle_message(msg):
         return {"jsonrpc": "2.0", "id": rid,
                 "result": {"protocolVersion": params.get("protocolVersion") or "2024-11-05",
                            "capabilities": {"tools": {}},
-                           "serverInfo": {"name": "Jlink-Live-Monitor", "version": "0.1.0"}}}
+                           "serverInfo": {"name": "Jlink-Live-Monitor", "version": "0.2.6"}}}
     if method == "notifications/initialized":
         return None
     if method == "ping":

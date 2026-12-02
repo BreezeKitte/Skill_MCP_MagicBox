@@ -264,7 +264,174 @@ def t_reuse_real_core_parser():
         return "跳过（jlink-commander 不可用）：%s" % exc
 
 
+def t_hss_channel():
+    """HSS 通道（v0.2.2）：MockDLL 验证 R10 时序/reset_type=0/无 Reset/采样解析/守卫。"""
+    if __package__ in (None, ""):
+        from live_monitor.hss import (HssSession, MockDLL, HssError, RESET_TYPE_NORMAL)
+    else:
+        from .hss import (HssSession, MockDLL, HssError, RESET_TYPE_NORMAL)
+    payload = struct.pack("<I", 12345) + struct.pack("<f", 209.44) + struct.pack("<f", 0.5)
+    s = HssSession(dll=MockDLL(hss_payload=payload), power_confirmed=True, settle_ms=200,
+                   serial_number=507004016)
+    st = s.start()
+    assert st["state"] == "READY"
+    names = [n for n, _ in s.lib.calls]
+    # v0.2.4：JLINKARM_* 前缀 + 双 NULL OpenEx + SWD=1 + 弹窗抑制 + 命令式 SN + 设备 ExecCommand
+    assert names[0] == "OpenEx" and s.lib.calls[0][1] == (None, None), s.lib.calls[0]
+    cmds = [c.decode("ascii", "replace") if isinstance(c, bytes) else c
+            for n, a in s.lib.calls if n == "ExecCommand" for c in a[:1]]
+    assert any("SetBatchMode = 1" in c for c in cmds) and any("SuppressControlPanel" in c for c in cmds), cmds
+    assert any(c.startswith("SelectProbe = 507004016") for c in cmds), cmds
+    assert any(c.startswith("Device = S32K144") for c in cmds), cmds
+    assert ("TIF_Select", (1,)) in s.lib.calls, "SWD 必须为 1（JTAG=0）"
+    assert any(n == "SetResetType" and a[0] == RESET_TYPE_NORMAL for n, a in s.lib.calls)
+    assert st["probe"]["sn"] == 507004016 and st["probe"]["dll_ver"] == 98800, st["probe"]
+    assert not any(name in ("Reset", "JLINK_Reset") for name, _ in s.lib.calls), "HSS 通道绝不调用 JLINK_Reset"
+    assert [p["phase"] for p in s.phase_log] == [
+        "SELECT_SN_DEFERRED", "OPEN", "SUPPRESS", "SELECT_SN", "DEVICE",
+        "RESET_TYPE", "CONNECT", "SETTLE", "GO"]
+    assert s.capabilities()["hss_supported"]
+    started = s.hss_start([(0x20000364, 4), (0x20000368, 4)], period_us=100, timestamps=True)
+    assert started["requested_rate_hz"] == 10000.0 and s.sample_size == 12
+    samples = s.hss_read(max_samples=8)
+    assert len(samples) == 1 and samples[0]["timestamp_us"] == 12345
+    assert abs(struct.unpack("<f", samples[0]["blocks"][0])[0] - 209.44) < 0.001
+    # J-Scope 语义：连接时复位一次；Stop/Start 采样反复进行，期间不重连、不复位 MCU。
+    reset_calls_before = len([n for n, _ in s.lib.calls if n == "Reset"])
+    connect_calls_before = len([n for n, _ in s.lib.calls if n == "Connect"])
+    s.hss_stop()
+    assert s.state == "READY"
+    s.hss_start([(0x20000364, 4)], period_us=200, timestamps=False)
+    assert s.hss_read(max_samples=1) is not None
+    s.hss_stop()
+    assert len([n for n, _ in s.lib.calls if n == "Reset"]) == reset_calls_before
+    assert len([n for n, _ in s.lib.calls if n == "Connect"]) == connect_calls_before
+    s.close()
+    assert s.state == "CLOSED"
+    try:
+        HssSession(dll=MockDLL(), power_confirmed=False)
+        raise AssertionError("未确认供电应被拒")
+    except HssError:
+        pass
+    try:
+        HssSession(dll=MockDLL(halted_after_go=True), power_confirmed=True, settle_ms=200).start()
+        raise AssertionError("Go 后仍 halt 应被拒")
+    except HssError:
+        pass
+    return {"note": "HSS DLL 直连 mock 全链路：R10/reset_type0/无Reset/caps/采样/双守卫 PASS"}
+
+
+def t_hss_attach_and_stream():
+    """v0.2.4：attach 免复位模式 + 连续读生成器（用户硬性要求）。"""
+    if __package__ in (None, ""):
+        from live_monitor.hss import HssSession, MockDLL
+    else:
+        from .hss import HssSession, MockDLL
+    payload = struct.pack("<I", 12345) + struct.pack("<f", 209.44)
+    s = HssSession(dll=MockDLL(hss_payload=payload), power_confirmed=True,
+                   settle_ms=1, attach=True)
+    st = s.start()
+    assert st["attach"] is True
+    cmds = [c.decode("ascii", "replace") if isinstance(c, bytes) else c
+            for n, a in s.lib.calls if n == "ExecCommand" for c in a[:1]]
+    assert any("ForceAttachTarget = 1" in c for c in cmds), cmds
+    assert not any(n == "SetResetType" for n, _ in s.lib.calls), "attach 不得设复位类型"
+    assert not any(n in ("Reset", "Halt") for n, _ in s.lib.calls), "attach 不得复位/停机"
+    phases = [p["phase"] for p in s.phase_log]
+    assert "FORCE_ATTACH" in phases and "SETTLE" not in phases, phases
+    s.hss_start([(0x20000364, 4)], period_us=100, timestamps=True)
+    ticks = [0.0, 0.01, 0.02, 0.03]
+    frames = list(s.hss_stream(duration_s=0.03, poll_interval_s=0.01,
+                               time_fn=lambda: ticks.pop(0) if ticks else 1.0))
+    assert len(frames) >= 1 and frames[0]["timestamp_us"] == 12345, frames
+    s.close()
+    return {"note": "attach 免复位（ForceAttachTarget=1/无 Reset/Halt/无 SETTLE）+ hss_stream 连续读 PASS"}
+
+
+def t_hss_start_ptr_signature():
+    """v0.2.5 真机回归：hss_start 传给 JLINK_HSS_Start 的必须是 POINTER(HssMemBlockDesc)。
+
+    真机曾因传 byref(数组) 抛 ctypes.ArgumentError（Array_1 类型不匹配），
+    MockDLL 不校验类型故抓不到。此处用 ctypes 直接生成符合 argtypes 的调用验证：
+    若 hss_start 传参类型错误，用一个会校验类型的 FakeDLL 触发。
+    """
+    import ctypes
+    if __package__ in (None, ""):
+        from live_monitor.hss import HssSession, HssMemBlockDesc, MockDLL
+    else:
+        from .hss import HssSession, HssMemBlockDesc, MockDLL
+
+    class TypeCheckDLL(MockDLL):
+        def JLINK_HSS_Start(self, desc, nblocks, period_us, flags):
+            # 真机 argtypes[0]=POINTER(HssMemBlockDesc)：数组指针 byref(desc) 会被拒。
+            if not isinstance(desc, ctypes._Pointer) or \
+                    not isinstance(desc.contents, HssMemBlockDesc):
+                raise ctypes.ArgumentError("HSS_Start arg1 必须是 POINTER(HssMemBlockDesc)")
+            return super().JLINK_HSS_Start(desc, nblocks, period_us, flags)
+
+    payload = struct.pack("<I", 1) + struct.pack("<f", 1.0)
+    s = HssSession(dll=TypeCheckDLL(hss_payload=payload), power_confirmed=True, settle_ms=1)
+    s.start()
+    s.hss_start([(0x20000144, 4)], period_us=1000, timestamps=True)
+    assert s.state == "HSS_RUNNING"
+    assert getattr(s, "_hss_desc", None) is not None, "必须保活 desc 数组，防 DLL 悬空指针"
+    s.close()
+    return {"note": "HSS_Start 首参数指针类型正确（POINTER(HssMemBlockDesc)）+ desc 数组保活 PASS"}
+
+
+def t_hss_capture_json():
+    """HSS 采集结果必须能过 JSON-RPC：预览 bytes 转 hex，struct 走 DWARF 字段解析。"""
+    import importlib.util
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # scripts/
+    if __package__ in (None, ""):
+        from live_monitor.hss import HssSession, MockDLL
+    else:
+        from .hss import HssSession, MockDLL
+    path = os.path.join(root, "jlink_live_monitor_mcp.py")
+    spec = importlib.util.spec_from_file_location("_lm_mcp_under_test", path)
+    mcp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mcp)
+    payload = struct.pack("<I", 1234) + struct.pack("<f", 209.44) + struct.pack("<f", 0.5)
+    sess = HssSession(dll=MockDLL(hss_payload=payload), power_confirmed=True, settle_ms=1)
+    sess.start()
+    mcp._HSS_SESSIONS["selftest"] = sess
+    old_deps = mcp._deps
+
+    class _FakePM:
+        DEFAULT_STRUCT_CACHE = "fake_layout.json"
+
+        def load_layout_for_struct(self, name, layout_path, axf):
+            return ({"byte_size": 8}, "fake-cache")
+
+        def parse(self, layout, buf, base):
+            return [{"path": name, "offset": i * 4, "type": "float",
+                     "value": struct.unpack_from("<f", buf, i * 4)[0]
+                     if len(buf) >= i * 4 + 4 else 0.0}
+                    for i, name in enumerate(["wAct", "theta"])]
+
+    try:
+        mcp._deps = lambda args: {"parse_memory": _FakePM()}
+        res = mcp.t_hss_capture({
+            "session_id": "selftest",
+            "blocks": [{"addr": "0x20000364", "struct": "FOC_Controller", "name": "s_foc"}],
+            "period_us": 1000, "duration_s": 0.01, "preview": 2,
+        })
+        json.dumps(res, ensure_ascii=False)  # bytes 未转 hex 会在这里抛错
+        assert [f["key"] for f in res["fields"]] == ["wAct", "theta"]
+        assert abs(res["series"][0]["fields"]["wAct"] - 209.44) < 0.001
+        assert sess.state == "READY"  # 采集结束回到 READY，可再次 start，无需重连
+    finally:
+        mcp._deps = old_deps
+        mcp._HSS_SESSIONS.pop("selftest", None)
+        sess.close()
+    return {"note": "HSS 采集 JSON 可编码 + 字段解析 wAct/theta + 采集后会话 READY 可复用 PASS"}
+
+
 TESTS = [
+    ("HSS 高速通道（DLL 直连）", t_hss_channel),
+    ("HSS attach 免复位 + 连续读", t_hss_attach_and_stream),
+    ("HSS_Start 指针类型 + desc 保活", t_hss_start_ptr_signature),
+    ("HSS 采集 JSON/字段解析", t_hss_capture_json),
     ("上电确认守卫", t_power_confirm_gate),
     ("R10 时序状态机", t_r10_sequence),
     ("g 后禁 connect/halt 守卫", t_guard_after_g),

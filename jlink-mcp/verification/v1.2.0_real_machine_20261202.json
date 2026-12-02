@@ -1,0 +1,184 @@
+{
+  "server": {
+    "name": "Jlink-MCP",
+    "version": "1.2.0"
+  },
+  "checks": {
+    "C1_dwarf_vs_symtab": {
+      "g_bench_arm": {
+        "dwarf": 536874004,
+        "symtab": 536874004,
+        "match": true
+      },
+      "g_foc_cmd": {
+        "dwarf": 536876820,
+        "symtab": 536876820,
+        "match": true
+      },
+      "s_foc": {
+        "dwarf": 536878528,
+        "symtab": 536878528,
+        "match": true
+      }
+    },
+    "C2_open": {
+      "session_id": "default",
+      "ok": true
+    },
+    "C3_read_s_foc": {
+      "addr": "0x20001DC0",
+      "state": 1,
+      "target_rpm": 900.0,
+      "ok": true
+    },
+    "H0_start": {
+      "state": "READY",
+      "device": "S32K144",
+      "dll": "C:/Program Files/SEGGER\\JLink_V988\\JLink_x64.dll",
+      "reset_type": 0,
+      "attach": false,
+      "probe": {
+        "sn": 507004016,
+        "hw": 70000,
+        "dll_ver": 98800
+      },
+      "elapsed_s": 2.164,
+      "phases": [
+        {
+          "phase": "SELECT_SN_DEFERRED",
+          "ts_s": 0.004,
+          "detail": "SN=None\uff08OpenEx \u540e\u7528 ExecCommand SelectProbe\uff09"
+        },
+        {
+          "phase": "OPEN",
+          "ts_s": 0.016,
+          "detail": "SN=507004016 HW=70000 DLL=98800"
+        },
+        {
+          "phase": "SUPPRESS",
+          "ts_s": 0.016,
+          "detail": "batch/dialog suppressed"
+        },
+        {
+          "phase": "DEVICE",
+          "ts_s": 0.051,
+          "detail": "S32K144"
+        },
+        {
+          "phase": "RESET_TYPE",
+          "ts_s": 0.052,
+          "detail": "iface=1(1=SWD) speed=4000kHz reset_type=0"
+        },
+        {
+          "phase": "CONNECT",
+          "ts_s": 0.362,
+          "detail": "halted=True"
+        },
+        {
+          "phase": "SETTLE",
+          "ts_s": 2.163,
+          "detail": "1800 ms (attach=False)"
+        },
+        {
+          "phase": "GO",
+          "ts_s": 2.164,
+          "detail": "CPU running \u2014 \u4e4b\u540e\u5168\u7a0b\u540e\u53f0\u8bfb\uff0c\u4e0d\u518d halt"
+        }
+      ],
+      "hss_blocks": [],
+      "sample_size": 0,
+      "iron_rule": "HSS \u72ec\u5360\u63a2\u9488\uff1b\u5148\u64ad\u79cd R10 \u65f6\u5e8f\u518d\u91c7\u6837\uff1b\u91c7\u6837\u7387\u4e0a\u9650\u770b\u63a2\u9488\u578b\u53f7\uff08\u666e\u901a 1 kHz / Pro >10 kHz\uff0cR15\uff09",
+      "capabilities": {
+        "rc": 0,
+        "caps": 100,
+        "hss_supported": true
+      },
+      "session_id": "hss_default"
+    },
+    "H1H2_hss": {
+      "elapsed_s": 0.81,
+      "samples": 6257,
+      "fields": [],
+      "preview": null
+    },
+    "H2_first_sample_state": {
+      "hex": "00000000000000000000000000000000",
+      "state": 0
+    },
+    "H3_stop": {
+      "state": "READY",
+      "device": "S32K144",
+      "dll": "C:/Program Files/SEGGER\\JLink_V988\\JLink_x64.dll",
+      "reset_type": 0,
+      "attach": false,
+      "probe": {
+        "sn": 507004016,
+        "hw": 70000,
+        "dll_ver": 98800
+      },
+      "elapsed_s": 2.975,
+      "phases": [
+        {
+          "phase": "SELECT_SN_DEFERRED",
+          "ts_s": 0.004,
+          "detail": "SN=None\uff08OpenEx \u540e\u7528 ExecCommand SelectProbe\uff09"
+        },
+        {
+          "phase": "OPEN",
+          "ts_s": 0.016,
+          "detail": "SN=507004016 HW=70000 DLL=98800"
+        },
+        {
+          "phase": "SUPPRESS",
+          "ts_s": 0.016,
+          "detail": "batch/dialog suppressed"
+        },
+        {
+          "phase": "DEVICE",
+          "ts_s": 0.051,
+          "detail": "S32K144"
+        },
+        {
+          "phase": "RESET_TYPE",
+          "ts_s": 0.052,
+          "detail": "iface=1(1=SWD) speed=4000kHz reset_type=0"
+        },
+        {
+          "phase": "CONNECT",
+          "ts_s": 0.362,
+          "detail": "halted=True"
+        },
+        {
+          "phase": "SETTLE",
+          "ts_s": 2.163,
+          "detail": "1800 ms (attach=False)"
+        },
+        {
+          "phase": "GO",
+          "ts_s": 2.164,
+          "detail": "CPU running \u2014 \u4e4b\u540e\u5168\u7a0b\u540e\u53f0\u8bfb\uff0c\u4e0d\u518d halt"
+        },
+        {
+          "phase": "HSS_START",
+          "ts_s": 2.165,
+          "detail": "blocks=1 period_us=100 flags=1 rc=0"
+        },
+        {
+          "phase": "HSS_STOP",
+          "ts_s": 2.971,
+          "detail": ""
+        }
+      ],
+      "hss_blocks": [
+        {
+          "addr": "0x20001dc0",
+          "num_bytes": 16
+        }
+      ],
+      "sample_size": 20,
+      "iron_rule": "DLL \u76f4\u8fde\u72ec\u5360\u63a2\u9488\uff1bconnect \u65f6 NORMAL \u590d\u4f4d\u4e00\u6b21 \u2192 g \u2192 \u5168\u7a0b\u540e\u53f0\u8bfb\uff0c\u4e0d\u518d connect/halt\uff0c\u4e14\u6c38\u4e0d\u8c03\u7528 JLINK_Reset\uff08R10\uff09",
+      "closed": true
+    }
+  },
+  "fails": []
+}

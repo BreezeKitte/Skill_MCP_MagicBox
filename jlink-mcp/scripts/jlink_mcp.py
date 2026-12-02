@@ -70,6 +70,30 @@ except Exception as exc:  # noqa: BLE001
     CMD = LM = lm_selftest = None
     _IMPORT_ERROR = "%s: %s" % (type(exc).__name__, exc)
 
+# ---------------------------------------------------------------------------
+# Single engine version (user directive 2026-12-02):
+#   Commander spawns JLink.exe, HSS loads JLink_x64.dll directly, and RTT /
+#   SystemView will follow the same rule. Every channel MUST use the SAME
+#   installed version, and that version MUST be the newest one installed.
+# The Commander resolver already picks the newest JLink_V* install, so we pin the
+# HSS DLL to that very install instead of letting each channel search on its own
+# (which is how the old HSS ended up on V8.88 while Commander ran V9.88).
+# ---------------------------------------------------------------------------
+ENGINE_EXE = None
+ENGINE_DLL = None
+try:
+    if CMD is not None:
+        from jlink_commander import core as _cmd_core
+
+        ENGINE_EXE = _cmd_core.resolve_exe()
+        _shared_dll = os.path.join(os.path.dirname(ENGINE_EXE), "JLink_x64.dll")
+        if os.path.isfile(_shared_dll):
+            ENGINE_DLL = _shared_dll
+            os.environ["JLINK_DLL_PATH"] = _shared_dll
+except Exception:  # noqa: BLE001
+    ENGINE_EXE = None
+    ENGINE_DLL = None
+
 VERSION = "1.2.0"
 IRON_RULE = ("R11: omega/theta/appState are NOT proof of rotation. "
              "Only Hall bits toggling over time + user on-site look/listen.")
