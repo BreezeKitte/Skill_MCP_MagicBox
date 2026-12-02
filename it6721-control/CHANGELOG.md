@@ -23,6 +23,20 @@
   差异：MCP 由「用完即放」变「保持至 20s 空闲」，APP 若在该窗口 connect 会收到明确
   `PortBusyError`（非静默抢口），等 20s 或 TTL 12s 过期后可接管。
 
+### Verified（真机，2026-12-02 12:5x）
+- **真机 COM6 全 PASS（6/6）**，独立 Python 进程加载 v1.3.0 代码直驱真机
+  （当前会话驻留 MCP 仍为 v1.2.0，已绕开），证据见 `verification/v1.3.0_real_machine_20261202.json`：
+  - `connect COM6` 握手 0.15s 成功（IDN `ITECH,IT6721,1707220063,V01.67`）；
+  - `set 12V/1.5A` 写入生效；
+  - `output(true)` 不再报「串口未连接」（症状②消除）；
+  - **连续两次 `status`：`connected=True` 保持（症状①消除）且 `v=11.933 / 11.946V` 真值**
+    （v1.2.0 同场景报 0.01V 冻结假值）；
+  - **强制内部断开后 `status` 经 `_ensure_connected` 自动重连成功（症状③消除）**，
+    重连后 `v=11.946V`；
+  - 收尾 `output(false)`，J-Link VTref=0.000V 独立确认板子掉电。
+- 判据边界：本验证覆盖「输出开启时的 status 真值 + 断连自动重连」两条核心路径；
+  watchdog 20s 空闲释放的真机路径未单独触发（sim 已验证），不影响本版修复结论。
+
 ### Changed（Token 优化，参考 Jlink-MCP 的 action 合并手法）
 - **TOOLS 列表 20 → 10 个**（agent 可见 token 约减半），description 压成一行：
   - `set_voltage` / `set_current` / `apply` → `it6721_set(v?, i?)`；

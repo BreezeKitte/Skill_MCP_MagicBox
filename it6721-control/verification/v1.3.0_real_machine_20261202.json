@@ -1,0 +1,40 @@
+{
+  "what": "it6721-control v1.3.0 方案C修复的真机上电验证（COM6 真机，非 sim）",
+  "date": "2026-12-02",
+  "time_utc8": "12:5x",
+  "code_under_test": {
+    "path": "C:/Users/wyxd3/.workbuddy/skills/it6721-control/scripts/it6721_mcp.py",
+    "version": "1.3.0",
+    "note": "独立 Python 进程从磁盘加载 v1.3.0；当前 WorkBuddy 会话驻留的 MCP 进程仍是 v1.2.0，已绕开不参与"
+  },
+  "hardware": {
+    "serial_port": "COM6",
+    "device_idn": "ITECH,IT6721,1707220063,V01.67",
+    "handshake": {"baud": 4800, "elapsed_s": 0.15, "tried": [4800]},
+    "operating_point": {"set_v": 12.0, "set_i": 1.5}
+  },
+  "results": [
+    {"id": "R1", "name": "connect COM6 真机握手", "pass": true, "detail": {"ok": true, "baud": 4800, "idn": "ITECH,IT6721,1707220063,V01.67"}},
+    {"id": "R2", "name": "set 12V/1.5A 写入生效", "pass": true, "detail": {"set_v": 12.0, "set_i": 1.5}},
+    {"id": "R3", "name": "output(true) 不报『串口未连接』（症状②消除）", "pass": true, "detail": {"output": true, "last_status": "OK"}},
+    {"id": "R4a", "name": "第1次 status：connected=True 且 v 为真值（症状①消除，v1.2.0 同场景报 0.01V 假值）", "pass": true, "detail": {"connected": true, "v": 11.933}},
+    {"id": "R4b", "name": "第2次 status：connected 仍 True 且 v 真值", "pass": true, "detail": {"connected": true, "v": 11.946}},
+    {"id": "R5", "name": "强制内部断开后 status 经 _ensure_connected 自动重连（症状③消除）", "pass": true, "detail": {"pre_connected": false, "post_connected": true, "v_after_reconnect": 11.946}}
+  ],
+  "cleanup": {
+    "output_off": true,
+    "jlink_vtref_v": 0.0,
+    "target_powered": false,
+    "note": "J-Link VTref 独立交叉确认板子掉电（规则 0-F），电机停转"
+  },
+  "summary": {"pass": 6, "fail": 0},
+  "boundary": "watchdog 20s 空闲释放的真机路径未单独触发（sim 已验证）；不覆盖",
+  "comparison_with_v120": {
+    "v1.2.0_symptoms_observed_20261202_morning": [
+      "status 后 connected=false，v=0.01V（真值 11.92V）",
+      "output(true) 报『串口未连接』",
+      "被迫每次手动 connect"
+    ],
+    "v1.3.0_same_sequence": "三症状全部消除，见 results R3/R4/R5"
+  }
+}
