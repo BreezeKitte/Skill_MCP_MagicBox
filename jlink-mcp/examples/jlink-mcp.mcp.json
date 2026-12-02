@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "Jlink-MCP": {
+      "type": "stdio",
+      "command": "<本机绝对路径>/jlink-mcp/scripts/jlink_mcp_launcher.bat",
+      "args": [],
+      "env": {}
+    }
+  },
+  "_note": {
+    "command": "Windows 用 .bat，Linux/macOS 用 .sh；改成你本机 launcher 绝对路径后在连接器页 Trust。",
+    "prerequisite": "同机需安装 jlink-commander 与 jlink-live-monitor 两个 skill（默认同级 ~/.workbuddy/skills/）；不同级时给 env 加 JLINK_COMMANDER_SKILL_DIR / JLINK_LIVE_MONITOR_SKILL_DIR。",
+    "rollback": "旧的 Jlink-Commander / Jlink-Live-Monitor 配置可保留但不要与 Jlink-MCP 同时调用；探针独占。",
+    "power": "电源仍由 it6721-control 管，本 server 不碰程控电源。"
+  }
+}

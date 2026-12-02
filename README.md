@@ -14,6 +14,9 @@ Skill 与 MCP 服务放在一起，方便统一管理、分享与协作。
 | **it6721-control** | ITECH IT6721 程控直流电源（0–60V/8A/180W）的 Skill + 纯标准库 MCP 服务，20 个工具、内置模拟器、三重安全边界 | `it6721-control/v1.0.0` | [`it6721-control/`](it6721-control/) |
 | **jlink-commander** | J-Link Commander 实战技巧 Skill + 纯标准库 Python MCP：烧录、不停机 NoHalt 读 RAM、同会话写 RAM 在线 A/B、DWARF 解析绝对地址、宽度读写(mem8/16/32,w1-8)、savebin/verifybin/erase、ShowHWStatus 电源预检、故障寄存器解码、持久会话（一次 connect 不复位）。**禁用 J-Link GDB**。MCP 注册名 **`Jlink-Commander`**（大写 C，与系统里 `jlink` node MCP 区分），28 个工具 | `jlink-commander/v1.4.0`（另含 7 个尚未打 tag 的 DWARF 新工具：parse_struct/addr2line/func_info/type_tree/var_location/stack_trace/macro_info，源码共 28 个工具；详见下方验证报告） | [`jlink-commander/`](jlink-commander/) |
 | **jlink-live-monitor** | J-Link 在线监控 Skill + MCP：把 R10 时序（供电确认 → `connect(go=false)` → settle → `g` → 全程 NoHalt）固化为状态机 + 8 个工具，按 DWARF 字段名+时间戳采样、长波形 CSV/JSON 记录、在线 A/B 写读回、真转判据守卫（omega/theta 非判据）。**不重实现原子能力**，通过 `sys.path` 复用同机的 `jlink-commander`。MCP 注册名 **`Jlink-Live-Monitor`**（大写 L/M） | `0.1.0`（首版，待打 tag） | [`jlink-live-monitor/`](jlink-live-monitor/) |
+| **jlink-mcp** | **统一 J-Link MCP 入口**：单一 stdio server 把 commander/live-monitor 共 39 个工具去重压缩到 16 个，按用途二分路由——写/CPU/内核/静态 → `cmd_*`，纯数据读取（尤其高频）→ `hss_*`；新增 `jlink_route`（Agent 场景自动选通道）、`rtt`（评估/指引）、`sv`（SystemView CLI/指引）。**复用前两个 skill 的实现，不复制代码**；MCP 注册名 **`Jlink-MCP`** | `jlink-mcp/v1.1.0` | [`jlink-mcp/`](jlink-mcp/) |
+
+> **三 skill 层级**：`jlink-commander`（原子层）→ `jlink-live-monitor`（编排层）→ `jlink-mcp`（统一入口层）。`jlink-mcp` 依赖前两者同级安装；详见下方专项说明。
 
 > 新增项目时，在仓库根目录下新建一个与项目同名的子目录，结构参照 `it6721-control/`
 > （`SKILL.md` + `README.md` + `CHANGELOG.md` + `examples/` + `references/` + `scripts/`）。
@@ -38,9 +41,18 @@ cp <项目名>/examples/*.mcp.json "$HOME/.workbuddy/<项目名>.json"
 
 ---
 
-## J-Link 双 skill 专项说明（`jlink-commander` + `jlink-live-monitor`）
+## J-Link 三 skill 专项说明（`jlink-commander` + `jlink-live-monitor` + `jlink-mcp`）
 
-这两个 skill 配套使用，但有明确分工，安装时有额外约束。
+### 统一入口层 `jlink-mcp`（推荐日常使用）
+
+`jlink-mcp` 是**统一入口**：单一 stdio server（注册名 `Jlink-MCP`），16 个工具覆盖写/控制/读波形/真转守卫/路由/RTT/SystemView 指引，替代同时启用前两个 server（39 → 16 工具，描述字符约 6000 → 2231）。它**不复制底层实现**，通过 `sys.path` import 两个现有 server 模块。
+
+- **前置**：`jlink-commander/` 与 `jlink-live-monitor/` 必须与 `jlink-mcp/` 同级装在 `~/.workbuddy/skills/`（不同级时设 `JLINK_COMMANDER_SKILL_DIR` / `JLINK_LIVE_MONITOR_SKILL_DIR`）。
+- **安装**：复制 `jlink-mcp/` 到 skills 目录 → 改 `examples/jlink-mcp.mcp.json` 里 launcher 绝对路径 → 只注册 `Jlink-MCP` 一个 server（**不要与前两个 server 同时启用**，探针独占冲突；前两个保留作回滚）。
+- **用途二分**：写 / CPU 控制 / 内核操作 / DWARF 静态 → `cmd_*`；纯数据监控与读取（尤其高频波形）→ `hss_*`。拿不准时调 `jlink_route(task="…")` 自动选通道。
+- **能力边界**：HSS 只读波形且独占探针（商用需 SEGGER SDK 许可）；RTT/SystemView 数据流需目标固件插桩，`rtt`/`sv` 工具只做评估/指引，不伪造数据。真转只认 Hall + 用户现场，不认 `omega/theta/appState`。
+
+以下两个 skill 配套使用，有明确分工，安装时有额外约束（`jlink-mcp` 依赖二者）：
 
 ### 分工（一个原子层，一个编排层）
 - **`jlink-commander`（原子层）**：烧录、NoHalt 读 RAM、同会话写 RAM、DWARF 地址解析、持久会话、故障寄存器解码等**原子工具**，注册名 `Jlink-Commander`，工具前缀 `mcp__Jlink-Commander__jlink_*`。

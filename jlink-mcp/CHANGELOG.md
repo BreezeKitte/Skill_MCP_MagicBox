@@ -1,0 +1,29 @@
+# CHANGELOG
+
+## 1.1.0 (2026-12-02, 自动路由 + RTT/SystemView 通道)
+- 用户诉求："SystemView 和 RTT 可以考虑加进来…让模型/Agent 根据使用场景自动选择"；
+  补充：固件现有 OSEK OS、后续上 FreeRTOS、自用不违反授权、**当前代码无 RTT 包**。
+- 一手核实（R15）：UM08027 §3.14 SystemView 有 CLI + TCP localhost:19050 控制 → 可进 MCP；
+  RTT/SystemView 目标端均须插桩（ROM~500B/<2KB，RAM 24B+ch/~600B，<1%@200MHz）；
+  本机 V888 DLL 实测导出 RTTERMINAL Control/Read/Write，有 RTTLogger/Client/Viewer.exe + SystemView.exe。
+- 新增 3 工具（13→16）：`jlink_route`（纯静态场景路由，14/14 用例通过）、
+  `rtt`(assess/guide/read)、`sv`(assess/guide/cli)。描述压缩：16 工具共 2231 字符（原 39 工具约 6000，-63%）。
+- 两层自动选择：`jlink_route(task=...)` 运行时路由 + SKILL.md 决策表（Agent 可直接读表，零额外 token）。
+- 探针守卫扩展为三方互斥（Commander / HSS / SystemView）。
+- 诚实边界：当前固件无插桩 → rtt/sv 的 read/cli 只给指令和命令，不伪造数据；插桩后须 clean 重编 + 重新验收。
+- 验证：py_compile OK；tools/list=16；initialize=1.1.0；路由 14/14；rtt/sv 六分支全通。全程未碰真机。
+
+## 1.0.0 (2026-12-02, 统一入口 + 去重)
+
+- 用户诉求："把目前 MCP 已经支持的所有 Jlink 服务整合到一起…尽可能降低 token…重复功能合并或删减"，
+  随后细化为"充分使用和发挥 Jlink 功能，提炼个性化/可分享的 Jlink-MCP 和 skill"。
+- 实现：`scripts/jlink_mcp.py` 作为单一 stdio server，import 两个现有 server 模块复用其 t_* 实现，
+  不复制代码。工具面 39（Commander 28 + Live-Monitor 11）→ **13**。
+- 去重策略：`jlink_reset/halt/resume`→`cmd_control`；`read_registers/read_fault_registers`→`cmd_regs`；
+  `flash/verify/erase`→`cmd_flash`；`session_open/exec/status/close`→`cmd_session`；
+  8 个 DWARF 静态工具→`cmd_dwarf`；`monitor_guard`（依赖慢速 Commander 会话）→ `hss_guard`（HSS 通道）。
+- 新增守卫：Commander 持久会话与 HSS DLL 会话互斥，开其一前拒绝另一个（探针独占）。
+- 修复：`jlink_status(check=selftest)` 初版调用 `lm_selftest.run()` 不存在 → 改 `run_selftest()`。
+- 验证：导入 OK；tools/list 13；initialize serverInfo=Jlink-MCP/1.0.0；
+  status sessions OK；selftest = Commander 环境 OK + mock 13/13；未知工具/非法 action 正确报错。
+- **未做**：不改 `~/.workbuddy/mcp.json`，不注册 server —— 用户要求先看全景分析再决定。
