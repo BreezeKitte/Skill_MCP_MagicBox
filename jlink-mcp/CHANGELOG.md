@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 1.2.0 (2026-12-02, 自包含：两个后端并入 _backend/)
+
+- 用户要求：把 jlink_mcp.py 内部依赖的 jlink-commander/scripts 与 jlink-live-monitor/scripts
+  合并进 Jlink-MCP，使这两个 skill 可以删除。
+- 实现：两个 skill 整棵树移入 `scripts/_backend/`，**保持互为同级**，因此它们内部的相对路径
+  （bootstrap 的 .deps/vendor、live_monitor/bridge.py 的 `../jlink-commander/scripts`）无需改动。
+- 解析顺序改为：环境变量（且目录真实存在）→ `_backend/<skill>/scripts` → 同级旧布局。
+  进程内把 JLINK_COMMANDER_SKILL_DIR / JLINK_LIVE_MONITOR_SKILL_DIR 钉为实际解析结果，
+  避免环境里残留的旧路径把 bridge 指到已删除的目录。
+- 验证：两个旧 skill 目录**物理移除**、环境变量清空后，initialize=Jlink-MCP/1.2.0、tools/list=16、
+  jlink_status(check=selftest) 走通，自报 commander_dir / live_monitor_dir 均在 `_backend/` 下。
+
+
 ## 1.1.0 (2026-12-02, 自动路由 + RTT/SystemView 通道)
 - 用户诉求："SystemView 和 RTT 可以考虑加进来…让模型/Agent 根据使用场景自动选择"；
   补充：固件现有 OSEK OS、后续上 FreeRTOS、自用不违反授权、**当前代码无 RTT 包**。

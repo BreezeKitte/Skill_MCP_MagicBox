@@ -25,10 +25,38 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _SKILLS = os.path.dirname(os.path.dirname(HERE))
-CMD_DIR = os.environ.get("JLINK_COMMANDER_SKILL_DIR") or os.path.join(
-    _SKILLS, "jlink-commander", "scripts")
-LM_DIR = os.environ.get("JLINK_LIVE_MONITOR_SKILL_DIR") or os.path.join(
-    _SKILLS, "jlink-live-monitor", "scripts")
+_BUNDLED = os.path.normpath(os.path.join(HERE, os.pardir, "_backend"))
+
+
+def _resolve_backend(env_name, skill_name):
+    """Locate one back end's scripts dir.
+
+    Resolution order (v1.2.0, self-contained layout):
+      1. explicit env override, only when that directory really exists;
+      2. the copy merged into this skill at _backend/<skill>/scripts;
+      3. a sibling skill installed next to this one (legacy layout).
+
+    The merged copies keep the two skills as siblings, so the relative paths
+    they use internally (bootstrap .deps/vendor, bridge.py ../jlink-commander)
+    stay valid without editing their code.
+    """
+    candidates = [
+        os.environ.get(env_name),
+        os.path.join(_BUNDLED, skill_name, "scripts"),
+        os.path.join(_SKILLS, skill_name, "scripts"),
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isdir(candidate):
+            return os.path.abspath(candidate)
+    return os.path.abspath(os.path.join(_BUNDLED, skill_name, "scripts"))
+
+
+CMD_DIR = _resolve_backend("JLINK_COMMANDER_SKILL_DIR", "jlink-commander")
+LM_DIR = _resolve_backend("JLINK_LIVE_MONITOR_SKILL_DIR", "jlink-live-monitor")
+# bridge.py reads these process-wide: pin them to what we actually resolved so a
+# stale value in the environment can never point the back ends somewhere else.
+os.environ["JLINK_COMMANDER_SKILL_DIR"] = CMD_DIR
+os.environ["JLINK_LIVE_MONITOR_SKILL_DIR"] = LM_DIR
 for _d in (CMD_DIR, LM_DIR):
     if _d not in sys.path:
         sys.path.insert(0, _d)
@@ -42,7 +70,7 @@ except Exception as exc:  # noqa: BLE001
     CMD = LM = lm_selftest = None
     _IMPORT_ERROR = "%s: %s" % (type(exc).__name__, exc)
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 IRON_RULE = ("R11: omega/theta/appState are NOT proof of rotation. "
              "Only Hall bits toggling over time + user on-site look/listen.")
 
@@ -241,8 +269,8 @@ TOOLS = [
 def _need():
     if _IMPORT_ERROR:
         raise RuntimeError(
-            "Cannot load underlying skills. Install jlink-commander and "
-            "jlink-live-monitor side by side under ~/.workbuddy/skills/ "
+            "Cannot load the bundled J-Link back ends (see _resolve_backend). "
+            "Expected them at jlink-mcp/_backend/<skill>/scripts, "
             "(or set JLINK_COMMANDER_SKILL_DIR / JLINK_LIVE_MONITOR_SKILL_DIR). "
             "Import error: %s" % _IMPORT_ERROR)
 

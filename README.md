@@ -44,9 +44,9 @@ cp <项目名>/examples/*.mcp.json "$HOME/.workbuddy/<项目名>.json"
 ## J-Link 三 skill 专项说明（`jlink-commander` + `jlink-live-monitor` + `jlink-mcp`）
 
 > **现状（2026-12-02 起，DSH profile `desktop`）**：只接线 `Jlink-MCP` 与 `it6721-control` 两个 server。
-> `Jlink-Commander` 与 `Jlink-Live-Monitor` **不再作为独立 server/skill 启用**，但两个目录**必须留在磁盘上**——
-> `jlink_mcp.py` 通过 `JLINK_COMMANDER_SKILL_DIR` / `JLINK_LIVE_MONITOR_SKILL_DIR` 复用它们的实现，
-> 删掉会让 `cmd_*` / `hss_*` 失效。接线配置见 `dsh-bundles/jlink-mcp/cordis.patch.yml`。
+> `Jlink-Commander` 与 `Jlink-Live-Monitor` 已**退役**：`jlink-mcp` v1.2.0 把两者整棵树并入
+> `jlink-mcp/scripts/_backend/`（保持互为同级），因此这两个目录**可以删除**，无需再单独安装。
+> 接线配置见 `dsh-bundles/jlink-mcp/cordis.patch.yml`。
 
 
 ### 统一入口层 `jlink-mcp`（推荐日常使用）
@@ -65,6 +65,8 @@ cp <项目名>/examples/*.mcp.json "$HOME/.workbuddy/<项目名>.json"
 - **`jlink-live-monitor`（编排层）**：在线监控的**状态机 + 防错守卫 + 带字段名的时间序列**，注册名 `Jlink-Live-Monitor`，工具前缀 `mcp__Jlink-Live-Monitor__monitor_*`。它**不复制、不重实现** commander 的代码。
 
 ### 目录必须同级（关键）
+
+> **v1.2.0 起 `jlink-mcp` 已自包含**（两个后端并入 `_backend/`）；本节只适用于仍单独使用这两个 skill 的场景。
 `jlink-live-monitor/scripts/live_monitor/bridge.py` 默认用 `../jlink-commander/scripts` 定位依赖。因此两个目录在 `~/.workbuddy/skills/` 下**必须同级**：
 
 ```

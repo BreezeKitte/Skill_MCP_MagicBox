@@ -9,8 +9,9 @@ agent_created: true
 
 # Jlink-MCP（统一入口）
 
-一个 stdio MCP server 收编全部 J-Link 能力。底层复用（不复制）同机
-`jlink-commander` + `jlink-live-monitor` 两个 skill 的实现；原两个 server 保留可回滚。
+一个 **自包含** stdio MCP server 收编全部 J-Link 能力。v1.2.0 起把 `jlink-commander` 与
+`jlink-live-monitor` 整棵树合并进 `scripts/_backend/`（两者仍互为同级，内部相对路径不变），
+因此这两个 skill 不再需要单独安装，可以直接删除。
 
 ## 自动选择（用户 2026-12-02 定："让模型/Agent 按场景自动选"）
 **第一动作：把任务原话丢给 `jlink_route(task="…")`，它返回通道+工具序列+前置条件（纯静态、不占探针）。**
@@ -46,9 +47,9 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
 5. 真转判定：`hss_guard(hall_addr="0x...")`；**永不自动确认真转**，需 Hall 连续翻转 + 用户现场看/听（R11）。
 
 ## 依赖与分享
-- 必须同机安装 `jlink-commander` 与 `jlink-live-monitor`（默认同级 `~/.workbuddy/skills/`；
-  可用 `JLINK_COMMANDER_SKILL_DIR` / `JLINK_LIVE_MONITOR_SKILL_DIR` 覆盖）。
-- 第三方依赖仍由 jlink-commander 的 vendor 离线自举；HSS 只需系统 J-Link DLL。
+- **无需**单独安装 `jlink-commander` / `jlink-live-monitor`：两者已并入 `scripts/_backend/`。
+  解析顺序 = 环境变量（且目录真实存在）→ `_backend/<skill>/scripts` → 同级旧布局。
+- 第三方依赖由 `_backend/jlink-commander/vendor` 离线自举；HSS 只需系统 J-Link DLL。
 - 分享：拷整个 `jlink-mcp/` 给对方，配置 `examples/jlink-mcp.mcp.json` 改绝对路径后 Trust。
 - 不要把它注册成与旧两个 server 同名；旧 server 用于回滚，同一时刻只用一条通道。
 
