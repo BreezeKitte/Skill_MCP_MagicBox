@@ -43,6 +43,12 @@ cp <项目名>/examples/*.mcp.json "$HOME/.workbuddy/<项目名>.json"
 
 ## J-Link 三 skill 专项说明（`jlink-commander` + `jlink-live-monitor` + `jlink-mcp`）
 
+> **现状（2026-12-02 起，DSH profile `desktop`）**：只接线 `Jlink-MCP` 与 `it6721-control` 两个 server。
+> `Jlink-Commander` 与 `Jlink-Live-Monitor` **不再作为独立 server/skill 启用**，但两个目录**必须留在磁盘上**——
+> `jlink_mcp.py` 通过 `JLINK_COMMANDER_SKILL_DIR` / `JLINK_LIVE_MONITOR_SKILL_DIR` 复用它们的实现，
+> 删掉会让 `cmd_*` / `hss_*` 失效。接线配置见 `dsh-bundles/jlink-mcp/cordis.patch.yml`。
+
+
 ### 统一入口层 `jlink-mcp`（推荐日常使用）
 
 `jlink-mcp` 是**统一入口**：单一 stdio server（注册名 `Jlink-MCP`），16 个工具覆盖写/控制/读波形/真转守卫/路由/RTT/SystemView 指引，替代同时启用前两个 server（39 → 16 工具，描述字符约 6000 → 2231）。它**不复制底层实现**，通过 `sys.path` import 两个现有 server 模块。
@@ -91,6 +97,29 @@ cp <项目名>/examples/*.mcp.json "$HOME/.workbuddy/<项目名>.json"
 
 ---
 
+## GitHub 访问（Windows 受限环境下必须走系统 SSH）
+
+git 自带的 MSYS `ssh.exe` 在受限环境（沙箱/受限令牌）里会直接失败，换写法无效：
+
+```
+fatal error - couldn't create signal pipe, Win32 error 5
+fatal: Could not read from remote repository.
+```
+
+`https://` 走 schannel 则报 `SEC_E_NO_CREDENTIALS (0x8009030e)`。
+系统 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`）是好的，`ssh -T git@github.com` 正常返回
+`Hi <user>! You've successfully authenticated`。可用写法：
+
+```powershell
+# 单次
+git -c core.sshCommand="C:/Windows/System32/OpenSSH/ssh.exe" fetch origin
+
+# 永久（当前用户）
+git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"
+```
+
+判据：`git fetch` 后 `git status -sb` 不再显示 `behind`，且 `ls-remote` 能列出 `refs/heads/main`。
+若 git 的 MSYS 进程在沙箱内建不了管道，只能提权执行，不要反复换写法重试。
 ## 版本与迭代约定（多项目独立管理）
 
 为了让多个项目在**同一个仓库**里各自独立演进，采用以下约定：
