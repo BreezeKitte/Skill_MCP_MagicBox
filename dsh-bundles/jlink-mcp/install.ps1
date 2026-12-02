@@ -52,12 +52,12 @@ if (-not $OutFile) { $OutFile = Join-Path $bundleDir 'cordis.patch.yml' }
 if (-not $Python) {
     $cmd = Get-Command python -ErrorAction SilentlyContinue
     if (-not $cmd) { throw 'python not found on PATH. Pass -Python <path-to-python.exe>.' }
-    if ($cmd.Source -like '*\WindowsApps\*') {
-        throw "Resolved '$($cmd.Source)', which is the Microsoft Store alias stub, not a real interpreter. Pass -Python <path-to-python.exe>."
-    }
     $Python = $cmd.Source
 }
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "Python interpreter not found: $Python" }
+if ($Python -like '*\WindowsApps\*') {
+    throw "'$Python' is the Microsoft Store alias stub, not a real interpreter. Pass -Python <path-to-python.exe>."
+}
 
 if (-not $SkillRoot) { $SkillRoot = Join-Path $env:USERPROFILE ".dsh\skills\$skillName" }
 $entry = Join-Path (Join-Path $SkillRoot 'scripts') $entryPoint
