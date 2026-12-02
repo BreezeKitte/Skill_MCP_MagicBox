@@ -3,6 +3,25 @@
 所有工具名以 `it6721_` 前缀，结果统一包在 `result.content[0].text`（一个 JSON 字符串），
 需解开后使用。返回值里的 `error` 字段非空即失败；被全局锁拦截时 `isError=true` 且含 `locked:true`。
 
+## ⚠ v1.3.0 工具合并（2026-12-02）—— 先看这里
+
+`tools/list` 已从 20 个压到 10 个（token 优化，参考 Jlink-MCP 的 action 合并手法）。
+下表（连接与状态之后各节）列的是 **v1.2.0 旧工具名，现仍作为 DISPATCH 别名保留**，
+旧调用不破坏，但不再出现在 `tools/list`。新调用方式：
+
+| 合并后工具（agent 可见） | 参数 | 取代的旧工具 |
+|---|---|---|
+| `it6721_set` | `v?`, `i?` | `set_voltage` / `set_current` / `apply` |
+| `it6721_autotune` | `action`=`configure`\|`set`\|`nudge`\|`start`\|`stop` + 对应参数 | 5 个 `autotune_*` |
+| `it6721_sequence` | `action`=`set_steps`\|`run`\|`stop`\|`pause` + 对应参数 | 4 个 `sequence_*` |
+| `it6721_record` | `action`=`start`\|`stop` | 2 个 `record_*` |
+
+其余 6 个（`list_ports` / `connect` / `disconnect` / `status` / `output` / `set_lock`）名称与参数不变。
+**v1.3.0 行为变化**：连接保持到空闲 20s，调用前自动重连（无需手动 connect）；
+`status` 主动 `read_measure()` 刷新实测值（不再返回冻结缓存假值）。
+全局锁下合并工具的急停动作（`output on:false` / 各 `action:stop`）仍放行。
+
+
 ## 连接与状态
 
 | 工具 | 参数 | 说明 |

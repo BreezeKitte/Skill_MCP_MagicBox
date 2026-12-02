@@ -151,16 +151,19 @@ cp it6721-control/examples/it6721-control.mcp.json "$HOME/.workbuddy/it6721-cont
 
 | 维度 | 当前值 | 含义 |
 |---|---|---|
-| **本项目版本** | `it6721-control/v1.1.0` | 本 Skill + MCP 封装的版本 |
+| **本项目版本** | `it6721-control/v1.3.0` | 本 Skill + MCP 封装的版本 |
 | **内嵌引擎版本** | `it6721 v2.2.2` | 打包进 `scripts/it6721/` 的 IT6721_Console 控制包版本 |
 
-完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)。
+v1.3.0 两项变化：① 修复 v1.2.0 串口事务式释放断裂导致的 `status` 假值 /
+`output` 报未连接 / 被迫手动 connect（方案 C：保持连接 + 自动重连 + status 主动刷新）；
+② `tools/list` 20 → 10（同类工具按 `action` 合并，旧名保留为 DISPATCH 别名，向后兼容）。
+详见 [`CHANGELOG.md`](CHANGELOG.md) v1.3.0。
 
 **冒烟自检**（不碰硬件）：
 ```bash
 # 直接跑（需 python3 在 PATH）：应无报错地等待 stdin；Ctrl-C 退出
 python3 it6721-control/scripts/it6721_mcp.py
-# 或发送一次 initialize 看 serverInfo.name == "it6721-control"、version == "1.1.0"、tools 数量 == 20
+# 或发送一次 initialize 看 serverInfo.name == "it6721-control"、version == "1.3.0"、tools 数量 == 10
 ```
 
 ---

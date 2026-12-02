@@ -5,37 +5,51 @@
 
 ---
 
-## [it6721-control/v1.2.0] - 2026-11-18
+## [it6721-control/v1.3.0] - 2026-12-02
 
-### 修复（核心：跨会话/跨进程串口争抢）
-- **根因**：每个 WorkBuddy 会话各自启动一套 MCP 子进程，旧会话退出不回收；
-  串口是进程级独占句柄，一个进程连上 COM6 不释放，另一个会话或上位机就打不开，
-  表现为「it6721 调用后**概率性**连接不上」——实为确定性资源竞争。
-- **A 事务式释放**：无活跃后台任务（autotune/sequence/record）时，每次工具调用
-  结束后立即断开串口并释放锁；下次调用自动重连。串口占用窗口从「整个会话」缩短到「单次调用」。
-- **B 空闲兜底**：后台守护线程 `it6721-idle-watchdog` 每 2 s 巡检，空闲超过
-  `IT6721_IDLE_TIMEOUT`（默认 20 s）强制释放；持锁期间定期刷新心跳。
-- **C 跨进程锁**：连接前写 `%TEMP%/it6721-mcp-locks/com.lock`（字段
-  pid/port/wall/proc），与上位机 `it6721/port_lock.py` **共用同一协议**；
-  被他人占用时返回明确 `PortBusyError`（含对方 PID 与端口），不再静默失败；
-  锁 TTL（`IT6721_LOCK_TTL`，默认 12 s）过期后可安全接管；release 只删自己的锁。
-- 修复变量名冲突：会话状态 `_SESS` 与全局操作锁 `_LOCK` 分离（原 `_LOCK` 被覆盖导致
-  `KeyError: 'on'`，全局锁失效）。
-- 顺带带入 v1.1.0 运行副本已有的 `auto_connect` 签名修复（仓库副本此前是旧签名，
-  会抛 TypeError 导致重启后无法重连）——本次已对齐。
-- `serverInfo.version` 1.1.0 → **1.2.0**。
+### Fixed（根因级，方案 C）
+- **串口断连三症状一次性修复**（根因：v1.2.0 事务式释放断裂，详见工作区
+  `IT6721串口断连根因定位_20261202.md`）：
+  - 症状① `status` 后 `connected=false` 且读到假值（真实 11.92V 报 0.01V）；
+  - 症状② `output(true)` 报「串口未连接」；
+  - 症状③ 被迫每次调用前手动 `connect`。
+- 改动（`scripts/it6721_mcp.py`）：
+  1. **去掉 `finally` 里的每次调用后立即释放**（推翻 v1.2.0 的事务式释放）；
+  2. 新增 `_ensure_connected()`：业务调用前若断连，用 `_LAST_CONNECT` 记住的上次成功参数透明重连；
+  3. `t_status()` 主动 `read_measure()` 刷新轮询缓存后再 `snapshot()` —— 消除假值根因；
+  4. 保留 20s 空闲 watchdog（防僵尸独占）与跨进程锁（与 APP 互认）。
+- **APP 兼容性【已验证】**：不改 APP 一行代码。双进程实测锁协议字段一致、
+  双向可见（MCP 持锁→APP 见 `proc=it6721-mcp`；APP 持锁→MCP 见 `proc=it6721-console`）。
+  差异：MCP 由「用完即放」变「保持至 20s 空闲」，APP 若在该窗口 connect 会收到明确
+  `PortBusyError`（非静默抢口），等 20s 或 TTL 12s 过期后可接管。
 
-### 兼容性
-- 环境变量（均可选）：`IT6721_LOCK_DIR` / `IT6721_LOCK_TTL` / `IT6721_IDLE_TIMEOUT`。
-  不设则用默认值，与上位机默认一致。
-- MCP 进程仍常驻（stdio 协议要求）：**释放的是串口句柄而非进程**，这一点与
-  「每次调用 kill server」有本质区别（后者会破坏 MCP 会话，宿主不会自动重建）。
+### Changed（Token 优化，参考 Jlink-MCP 的 action 合并手法）
+- **TOOLS 列表 20 → 10 个**（agent 可见 token 约减半），description 压成一行：
+  - `set_voltage` / `set_current` / `apply` → `it6721_set(v?, i?)`；
+  - `autotune_configure/set/nudge/start/stop` → `it6721_autotune(action=…)`；
+  - `sequence_set_steps/run/stop/pause` → `it6721_sequence(action=…)`；
+  - `record_start/stop` → `it6721_record(action=…)`。
+- **DISPATCH 保留全部 14 个旧工具名作别名**（不进 TOOLS 列表）：旧调用不破坏，
+  本次是「接口兼容 + token 减半」，不是删除能力。
+- 全局锁守卫按合并工具的 `action` 判定，急停类（output off / 各 `action=stop`）仍放行。
 
-### 验证（2026-11-18）
-- 锁协议互通 **6/6**、MCP 生命周期 **5/5**（SIM）、真机 COM6 联调 **5/5**、
-  上位机 webui **4/4**（SIM）：合计 **20/20**。
-- 真机关键链路：MCP 连 COM6 持锁 → status 后锁释放 → 上位机立刻可占用 →
-  上位机持锁时 MCP 明确报 PID → 上位机释放后锁清除。
+### Deprecated（不删除，仅从 TOOLS 列表隐藏）
+- `it6721_set_voltage` / `it6721_set_current` / `it6721_apply` → 用 `it6721_set`。
+- `it6721_autotune_*`（5 个）→ 用 `it6721_autotune(action=…)`。
+- `it6721_sequence_*`（4 个）→ 用 `it6721_sequence(action=…)`。
+- `it6721_record_*`（2 个）→ 用 `it6721_record(action=…)`。
+  以上旧名仍可通过 DISPATCH 调用（向后兼容），但不再出现在 `tools/list`。
+
+### 验证（13/13 + 5/5 全 PASS，sim 模式，不碰真机）
+- 功能 13/13：`version=1.3.0`、tools/list=10、**status 后仍 connected=True（核心）**、
+  output 不报未连接、新合并工具与旧别名均可用、全局锁急停语义正确、
+  **watchdog 释放后 status 自动重连（pre=False→post=True 核心）**。
+- APP 锁兼容 5/5：字段一致、双向可见、MCP 持锁 APP 被拒、APP 释放后 MCP 可接管。
+- `python -m py_compile` exit=0。
+
+### Source
+- 根因定位：`C:/00_BreezeKitte/00_WorkBuddy_Database/02_电机控制/IT6721串口断连根因定位_20261202.md`
+- 用户指令：2026-12-02「如果选 C 不影响 APP 就走 C，token 优化参考 Jlink-MCP」。
 
 ---
 

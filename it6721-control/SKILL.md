@@ -24,14 +24,22 @@ MCP 服务以 **`it6721-control`** 为注册名写入 `~/.workbuddy/it6721-contr
 管理页 **Trust** 启用后，WorkBuddy 会把工具以 `mcp__it6721-control__it6721_*` 形式暴露
 （声明名 `it6721_*` 前叠加服务名前缀），直接按完整名调用即可。
 
-典型流程：
+典型流程（v1.3.0，10 个工具）：
 1. `it6721_list_ports` — 枚举本机串口，确认端口（或模拟器可用）。
 2. `it6721_connect` — 连接。`sim: true` 进入内置模拟器（无需硬件）；否则传端口（如 `COM6`）。
    自适应握手（4800 8N1，仅发 31H 只读帧）先跑；建立合法链路后才允许下发写帧。
+   **v1.3.0：连接会保持到空闲 20s，期间任何工具调用不再需要手动重连；若已断会自动重连。**
 3. 真机改动前先 `it6721_set_lock` 带 `on: true`（全局安全门）。
-4. `it6721_apply` / `it6721_set_voltage` / `it6721_set_current` / `it6721_output` 驱动电源。
+4. `it6721_set(v, i)` 设定电压/电流（原子校验）、`it6721_output(on)` 开关输出。
 5. `it6721_status` 回读 V/I/P、输出状态、自动微调/序列/记录状态与锁状态。
-6. `it6721_set_lock` 带 `on: false` 解锁；结束 `it6721_disconnect`。
+   **v1.3.0：读前主动发 26H 帧刷新实测值，不再返回冻结缓存假值。**
+6. 扫描/序列/记录用合并工具：`it6721_autotune(action=configure|set|nudge|start|stop)`、
+   `it6721_sequence(action=set_steps|run|stop|pause)`、`it6721_record(action=start|stop)`。
+7. `it6721_set_lock` 带 `on: false` 解锁；结束 `it6721_disconnect`。
+
+**工具合并映射（v1.3.0）**：`set_voltage`/`set_current`/`apply` → `it6721_set`；
+`autotune_*`(5) → `it6721_autotune(action=…)`；`sequence_*`(4) → `it6721_sequence(action=…)`；
+`record_*`(2) → `it6721_record(action=…)`。旧名仍可调用（DISPATCH 别名，向后兼容），但不在 `tools/list`。
 
 完整工具清单、参数与安全边界见 `references/it6721_reference.md`。
 
@@ -45,6 +53,12 @@ MCP 服务以 **`it6721-control`** 为注册名写入 `~/.workbuddy/it6721-contr
   **绝不写死**——由 `it6721_connect` 自动探测或接受用户给出的端口。
 
 ## Notes
+- **版本 v1.3.0（2026-12-02）**：修复 v1.2.0 事务式释放导致的串口断连三症状（status 假值 /
+  output 报未连接 / 被迫手动 connect），并把 tools/list 从 20 个压到 10 个（旧名保留为别名）。
+  根因与验证见工作区 `IT6721串口断连根因定位_20261202.md` 与 CHANGELOG v1.3.0。
+- **与 APP 共存**：MCP 连接保持到空闲 20s（v1.2.0 是每次调用即释放）；APP 是长连接。
+  两者共用 `com.lock` 锁文件。MCP 持锁期间 APP connect 会收到明确 `PortBusyError`，
+  等 20s 空闲释放或 TTL 12s 过期后可接管；反向同理。这是明确互斥，不是静默抢口。
 - MCP 服务为纯标准库实现（不依赖 pip 包），与 IT6721_Console「零依赖」工程约定一致。
 - **自包含**：`it6721` 引擎已内嵌于 `scripts/it6721/`，开箱即用，无需任何环境变量。
 - 可选覆盖：用 `IT6721_PACKAGE_DIR` 直接指向自有 `it6721/` 包目录，或用 `IT6721_CONSOLE_DIR`

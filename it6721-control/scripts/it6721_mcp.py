@@ -25,13 +25,24 @@ it6721 包默认随本仓库内嵌于 `scripts/it6721/`，开箱即用、无需�
 亦可通过 IT6721_PACKAGE_DIR（直接指向 it6721/ 包目录）或 IT6721_CONSOLE_DIR
 （指向含 it6721/ 的 IT6721_Console 仓库根）覆盖（详见仓库 README）。
 
-串口生命周期（v1.2.0，解决多会话/多进程争抢 COM 口）：
-  - 事务式释放：无活跃后台任务（autotune/sequence/record）时，每次工具调用
-    结束后立即断开串口，下次调用自动重连——避免 COM 口被僵尸会话长期独占。
-  - 空闲兜底：后台守护线程在空闲 20s 后强制释放（IT6721_IDLE_TIMEOUT 可调）。
-  - 跨进程锁：连接前写带心跳的锁文件，被他人占用时返回明确 PID 错误，
-    而非静默失败；锁过期（IT6721_LOCK_TTL，默认 12s）后自动接管。
+串口生命周期（v1.3.0，方案 C：保持连接 + 自动重连 + 空闲兜底）：
+  - 会话式保持：工具调用结束后不再立即释放串口（推翻 v1.2.0 的事务式释放）。
+    v1.2.0 每次调用后 disconnect 停轮询但不清 self.v，snapshot 读冻结缓存 →
+    status 报假值；下一次调用断连 → _frame 抛「串口未连接」。二者是同一根因。
+  - 调用前自动重连 _ensure_connected()：若串口已断（空闲 watchdog 释放 / 异常），
+    用上次成功参数透明重连；status 前另主动 read_measure() 刷新缓存。
+  - 空闲兜底：守护线程空闲 20s（IT6721_IDLE_TIMEOUT）后释放串口（防僵尸独占）。
+  - 跨进程锁：连接前写带心跳的锁文件，与 APP 共用 com.lock 协议；被占用时抛
+    PortBusyError（含 PID），不静默抢口；锁过期（IT6721_LOCK_TTL，默认 12s）可接管。
+  - 与 APP 的差异：APP 长连接（connect→心跳→disconnect），MCP 保持到 20s 空闲；
+    两者靠同一锁文件 + TTL 互认，MCP 占用窗口内 APP connect 会收到明确 PortBusyError。
   - 注意：MCP 进程本身常驻（stdio 协议要求），释放的是串口句柄而非进程。
+
+Token 优化（v1.3.0，参考 Jlink-MCP 的 action 合并手法）：
+  - TOOLS 列表 20 → 10 个：set_voltage/set_current/apply → set；autotune 5→1；
+    sequence 4→1；record 2→1；description 压成一行。
+  - DISPATCH 仍保留全部旧工具名作别名（不进 TOOLS 列表），旧调用不破坏；
+    这是「接口兼容 + agent token 减半」的组合，不是删除能力。
 """
 
 import atexit
@@ -94,8 +105,7 @@ def _log_event(text, level="info"):
 
 
 # ==========================================================================
-# 串口生命周期管理（v1.2.0）
-#   A 事务式：调用后无活跃任务即释放；B 空闲兜底；C 跨进程锁文件 + 心跳
+# 串口生命周期管理（v1.3.0，方案 C）
 # ==========================================================================
 class PortBusyError(Exception):
     """串口被另一个进程占用（锁文件新鲜且 PID 不同）。"""
@@ -111,6 +121,11 @@ _HB_INTERVAL = 2.0                                             # 心跳/巡检�
 _SESS = {"held": False, "port": "", "pid": os.getpid(),
          "heartbeat": 0.0, "last_use": time.monotonic()}
 _WATCHDOG = {"thread": None, "stop": threading.Event()}
+# v1.3.0：记住上次成功连接参数，供 _ensure_connected() 透明重连（不猜端口/波特率）
+_LAST_CONNECT = {"port": None, "baud": dv.DEFAULT_BAUD,
+                 "address": dv.DEFAULT_ADDRESS, "parity": "N",
+                 "stop_bits": 1, "handshake": True, "check_mode": "sum8",
+                 "sim": False, "auto": True}
 
 
 def _lock_read():
@@ -232,8 +247,37 @@ def _start_watchdog():
         t.start()
 
 
+# --------------------------------------------------------------------------
+# v1.3.0 方案 C 核心：调用前自动重连 + status 主动刷新
+# --------------------------------------------------------------------------
+_SERIAL_TOOLS = frozenset({
+    "it6721_status", "it6721_set", "it6721_output",
+    "it6721_autotune", "it6721_sequence", "it6721_record",
+    # 旧别名
+    "it6721_set_voltage", "it6721_set_current", "it6721_apply",
+    "it6721_autotune_configure", "it6721_autotune_set", "it6721_autotune_nudge",
+    "it6721_autotune_start", "it6721_autotune_stop",
+    "it6721_sequence_set_steps", "it6721_sequence_run",
+    "it6721_sequence_stop", "it6721_sequence_pause",
+    "it6721_record_start", "it6721_record_stop",
+})
+
+
+def _ensure_connected():
+    """若串口断开，用上次成功参数透明重连。返回 None 或抛异常。
+
+    这是 v1.2.0「释放后无重连」断裂点的修复：watchdog 空闲释放或异常断连后，
+    下一次业务调用自动恢复，不再要求用户显式 connect。
+    """
+    if _DEV.connected and _DEV.port is not None:
+        return
+    if not _LAST_CONNECT["port"]:
+        raise RuntimeError("串口未连接且无历史连接参数，请先 it6721_connect")
+    t_connect(dict(_LAST_CONNECT))   # 成功即刷新 _LAST_CONNECT 与锁心跳
+
+
 # ==========================================================================
-# 工具实现：每个函数接收 arguments(dict)，返回可 JSON 序列化的结果 dict
+# 工具底层实现：接收 arguments(dict)，返回可 JSON 序列化的结果 dict
 # ==========================================================================
 def t_list_ports(args):
     return {"ports": sp.list_ports(), "default": sp.default_port(),
@@ -251,10 +295,9 @@ def t_connect(args):
     check_mode = str(args.get("check_mode", "sum8")).lower()
     auto = bool(args.get("auto", True)) and not sim
     if auto:
-        # 对齐当前内嵌 it6721 包的 auto_connect 签名：自行遍历 BAUD_CANDIDATES，
+        # 对齐内嵌 it6721 包的 auto_connect 签名：遍历 BAUD_CANDIDATES，
         # 收 addresses（复数）/parity/stop_bits/handshake，不收 baud/address/check_mode。
-        # 旧代码误传 baud=baud / address=address / check_mode=check_mode 会抛 TypeError，
-        # 导致会话重启后无法重建连接（所有写工具随之报“串口未连接”）。
+        # 旧代码误传 baud/address/check_mode 会 TypeError，已在此修复。
         r = _DEV.auto_connect(port, addresses=[address], parity=parity,
                               stop_bits=stop_bits, handshake=handshake)
     else:
@@ -273,6 +316,11 @@ def t_connect(args):
             pass
         raise
     _SESS["held"] = _SESS["held"] or held
+    # v1.3.0：记录成功参数，供 _ensure_connected 复用
+    _LAST_CONNECT.update({"port": port, "baud": baud, "address": address,
+                          "parity": parity, "stop_bits": stop_bits,
+                          "handshake": handshake, "check_mode": check_mode,
+                          "sim": sim, "auto": auto})
     _touch()
     return r
 
@@ -290,10 +338,18 @@ def _seq_state():
 
 
 def t_status(args):
+    # v1.3.0：确保在线（否则读的是冻结缓存 = v1.2.0 假值根因）
+    _ensure_connected()
+    # 主动发一次 26H 读回实际 V/I，把轮询缓存刷新到当前物理状态
+    try:
+        _DEV.read_measure()
+    except Exception:
+        pass   # 读失败仍返回 snapshot（含 link_lost/errors 供诊断）
     return dict(_DEV.snapshot(), tune=_TUNE.state(), seq=_seq_state(),
                 rec={"recording": _REC.recording, "rows": _REC.rows,
                      "path": _REC.path, "preview": _REC.preview(4)},
-                locked=bool(_LOCK["on"]))
+                locked=bool(_LOCK["on"]),
+                port_held=bool(_SESS["held"]))
 
 
 def t_set_voltage(args):
@@ -311,6 +367,13 @@ def t_apply(args):
     return _DEV.snapshot()
 
 
+def t_set(args):
+    """v1.3.0 合并工具：set_voltage / set_current / apply 三合一。"""
+    if args.get("v") is None and args.get("i") is None:
+        raise ValueError("it6721_set 需要 v 和/或 i")
+    return t_apply(args)
+
+
 def t_output(args):
     _DEV.set_output(bool(args.get("on")))
     return _DEV.snapshot()
@@ -318,12 +381,9 @@ def t_output(args):
 
 def t_autotune_configure(args):
     _TUNE.configure(
-        target=args.get("target"),
-        value=args.get("value"),
-        vmin=args.get("min"),
-        vmax=args.get("max"),
-        step=args.get("step"),
-        interval=args.get("interval"),
+        target=args.get("target"), value=args.get("value"),
+        vmin=args.get("min"), vmax=args.get("max"),
+        step=args.get("step"), interval=args.get("interval"),
         jump_points=args.get("jump_points"),
     )
     return _TUNE.state()
@@ -347,6 +407,20 @@ def t_autotune_start(args):
 def t_autotune_stop(args):
     _TUNE.stop("手动停止")
     return _TUNE.state()
+
+
+_AUTO_TUNE_ACTIONS = {"configure": t_autotune_configure, "set": t_autotune_set,
+                      "nudge": t_autotune_nudge, "start": t_autotune_start,
+                      "stop": t_autotune_stop}
+
+
+def t_autotune(args):
+    """v1.3.0 合并工具：autotune 5→1，按 action 分派。"""
+    action = str(args.get("action", "")).lower()
+    fn = _AUTO_TUNE_ACTIONS.get(action)
+    if not fn:
+        raise ValueError("it6721_autotune action 需为 %s" % sorted(_AUTO_TUNE_ACTIONS))
+    return fn(args)
 
 
 def t_sequence_set_steps(args):
@@ -384,6 +458,19 @@ def t_sequence_pause(args):
     return _seq_state()
 
 
+_SEQ_ACTIONS = {"set_steps": t_sequence_set_steps, "run": t_sequence_run,
+                "stop": t_sequence_stop, "pause": t_sequence_pause}
+
+
+def t_sequence(args):
+    """v1.3.0 合并工具：sequence 4→1，按 action 分派。"""
+    action = str(args.get("action", "")).lower()
+    fn = _SEQ_ACTIONS.get(action)
+    if not fn:
+        raise ValueError("it6721_sequence action 需为 %s" % sorted(_SEQ_ACTIONS))
+    return fn(args)
+
+
 def t_record_start(args):
     path = _REC.start(_DATA_DIR)
     return {"ok": True, "path": path}
@@ -394,6 +481,18 @@ def t_record_stop(args):
     return {"ok": True, "path": path, "rows": _REC.rows}
 
 
+_RECORD_ACTIONS = {"start": t_record_start, "stop": t_record_stop}
+
+
+def t_record(args):
+    """v1.3.0 合并工具：record 2→1，按 action 分派。"""
+    action = str(args.get("action", "")).lower()
+    fn = _RECORD_ACTIONS.get(action)
+    if not fn:
+        raise ValueError("it6721_record action 需为 %s" % sorted(_RECORD_ACTIONS))
+    return fn(args)
+
+
 def t_set_lock(args):
     _LOCK["on"] = bool(args.get("on", True))
     if _LOCK["on"]:
@@ -401,40 +500,101 @@ def t_set_lock(args):
     return {"ok": True, "locked": _LOCK["on"]}
 
 
-# 写类工具名（锁定时会被拦截）；急停/只读/解锁工具在 guard 里单独放行
-_WRITE_TOOLS = {
-    "it6721_set_voltage", "it6721_set_current", "it6721_apply",
-    "it6721_output", "it6721_autotune_configure", "it6721_autotune_set",
-    "it6721_autotune_nudge", "it6721_autotune_start",
-    "it6721_sequence_set_steps", "it6721_sequence_run",
-    "it6721_sequence_pause", "it6721_record_start",
-}
-
-
+# --------------------------------------------------------------------------
+# 全局锁守卫（合并工具按 action 判定；急停/只读/解锁单独放行）
+# --------------------------------------------------------------------------
 def _guard_allows(name, args):
-    """全局锁开启时，仅放行安全/急停动作与解锁本身。"""
     if not _LOCK["on"]:
         return True
     if name in ("it6721_set_lock", "it6721_disconnect", "it6721_status",
                 "it6721_list_ports", "it6721_connect"):
         return True
     if name == "it6721_output" and not bool(args.get("on", True)):
+        return True                                   # 输出 OFF = 急停
+    act = str(args.get("action", "")).lower()
+    if act == "stop" and name in ("it6721_autotune", "it6721_sequence",
+                                   "it6721_record"):
         return True
     if name in ("it6721_autotune_stop", "it6721_sequence_stop",
                 "it6721_record_stop"):
-        return True
+        return True                                   # 旧别名急停
     return False
 
 
+# v1.3.0：TOOLS（agent 可见，10 个）与 DISPATCH（含旧别名，全兼容）
+TOOLS = [
+    {"name": "it6721_list_ports",
+     "description": "枚举本机串口(只读)，返回端口/默认/候选波特率。",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "it6721_connect",
+     "description": "连接IT6721。port或SIM；auto默认true逐档自适应握手(仅只读帧)，命中后允许写帧。",
+     "inputSchema": {"type": "object", "properties": {
+         "port": {"type": "string"}, "sim": {"type": "boolean"},
+         "baud": {"type": "integer"}, "auto": {"type": "boolean"},
+         "address": {"type": "integer"}, "parity": {"type": "string", "enum": ["N", "O", "E"]},
+         "stop_bits": {"type": "integer", "enum": [1, 2]},
+         "no_handshake": {"type": "boolean"},
+         "check_mode": {"type": "string", "enum": ["sum8", "xor", "neg"]}}}},
+    {"name": "it6721_disconnect",
+     "description": "断开并释放串口(尽力交还前面板)。安全/急停类。",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "it6721_status",
+     "description": "读完整状态:V/I/P/设定/输出/远程/链接/锁/tune/seq/rec。只读;自动重连并主动刷新实测值。",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "it6721_set",
+     "description": "设定电压和/或电流(原子校验,可只给其一)。0-60V/0-8A/≤180W。代替旧set_voltage/set_current/apply。",
+     "inputSchema": {"type": "object", "properties": {
+         "v": {"type": "number", "minimum": 0, "maximum": 60},
+         "i": {"type": "number", "minimum": 0, "maximum": 8}}}},
+    {"name": "it6721_output",
+     "description": "输出ON/OFF。on=false为急停，全局锁下仍放行。",
+     "inputSchema": {"type": "object", "properties": {
+         "on": {"type": "boolean"}}}},
+    {"name": "it6721_autotune",
+     "description": "自动微调。action=configure|set|nudge|start|stop;stop为急停。",
+     "inputSchema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["configure", "set", "nudge", "start", "stop"]},
+         "target": {"type": "string", "enum": ["V", "I"]},
+         "value": {"type": "number"}, "min": {"type": "number"}, "max": {"type": "number"},
+         "step": {"type": "number"}, "interval": {"type": "number"},
+         "jump_points": {"type": "array", "items": {"type": "number"}},
+         "delta": {"type": "number"},
+         "mode": {"type": "string", "enum": ["off", "up", "down", "pingpong", "jump"]}},
+         "required": ["action"]}},
+    {"name": "it6721_sequence",
+     "description": "多步序列。action=set_steps([{v,i,hold}])|run(loops,speed)|stop|pause(on);stop为急停。",
+     "inputSchema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["set_steps", "run", "stop", "pause"]},
+         "steps": {"type": "array", "items": {"type": "object", "properties": {
+             "v": {"type": "number"}, "i": {"type": "number"}, "hold": {"type": "number"}}}},
+         "loops": {"type": "integer", "minimum": 1}, "speed": {"type": "number", "minimum": 0.1},
+         "on": {"type": "boolean"}}, "required": ["action"]}},
+    {"name": "it6721_record",
+     "description": "CSV记录。action=start|stop;stop为急停。落盘IT6721_DATA_DIR或~/it6721_recordings。",
+     "inputSchema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
+    {"name": "it6721_set_lock",
+     "description": "全局操作锁。on=true拦截所有写接口(急停除外);on=false解锁。始终放行。",
+     "inputSchema": {"type": "object", "properties": {
+         "on": {"type": "boolean"}}}},
+]
+
 DISPATCH = {
+    # v1.3.0 合并工具（agent 可见）
     "it6721_list_ports": t_list_ports,
     "it6721_connect": t_connect,
     "it6721_disconnect": t_disconnect,
     "it6721_status": t_status,
+    "it6721_set": t_set,
+    "it6721_output": t_output,
+    "it6721_autotune": t_autotune,
+    "it6721_sequence": t_sequence,
+    "it6721_record": t_record,
+    "it6721_set_lock": t_set_lock,
+    # v1.2.0 旧工具名别名（不进 TOOLS 列表，旧调用不破坏）
     "it6721_set_voltage": t_set_voltage,
     "it6721_set_current": t_set_current,
     "it6721_apply": t_apply,
-    "it6721_output": t_output,
     "it6721_autotune_configure": t_autotune_configure,
     "it6721_autotune_set": t_autotune_set,
     "it6721_autotune_nudge": t_autotune_nudge,
@@ -446,109 +606,7 @@ DISPATCH = {
     "it6721_sequence_pause": t_sequence_pause,
     "it6721_record_start": t_record_start,
     "it6721_record_stop": t_record_stop,
-    "it6721_set_lock": t_set_lock,
 }
-
-
-# ==========================================================================
-# 工具清单（MCP tools/list 返回，含 JSON Schema 输入定义）
-# ==========================================================================
-TOOLS = [
-    {"name": "it6721_list_ports",
-     "description": "枚举本机可用串口（不打开、不占用），返回端口列表、默认猜测端口与候选波特率。只读、安全。",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "it6721_connect",
-     "description": "连接 IT6721。可传 port（如 COM6 / /dev/ttyUSB0 / SIM）；sim=true 进入内置模拟设备。auto 默认 true：逐档自适应握手（4800 8N1，仅发 31H 只读帧），命中后才可下发写帧。",
-     "inputSchema": {"type": "object", "properties": {
-         "port": {"type": "string", "description": "串口名或 SIM；缺省自动选 USB 串口"},
-         "sim": {"type": "boolean", "description": "使用内置模拟设备，不碰真实硬件"},
-         "baud": {"type": "integer", "description": "波特率，手册固定 4800"},
-         "auto": {"type": "boolean", "description": "true=自适应握手；false=按 baud 直连"},
-         "address": {"type": "integer", "description": "设备地址 0–30，出厂 0"},
-         "parity": {"type": "string", "enum": ["N", "O", "E"]},
-         "stop_bits": {"type": "integer", "enum": [1, 2]},
-         "no_handshake": {"type": "boolean", "description": "关闭 DTR/RTS"},
-         "check_mode": {"type": "string", "enum": ["sum8", "xor", "neg"],
-                        "description": "帧校验算法"}}}},
-    {"name": "it6721_disconnect",
-     "description": "断开并释放串口（尽力交还前面板控制权）。安全。",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "it6721_status",
-     "description": "读回完整状态：实时 V/I/P、设定值、输出开关、远程模式、链接状态、自动微调状态、序列状态、CSV 记录状态、全局锁状态。只读。",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "it6721_set_voltage",
-     "description": "设定电压（V）。经 0–60V / 功率校验；写前需进入 PC 远程模式。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "v": {"type": "number", "minimum": 0, "maximum": 60,
-               "description": "目标电压 0–60 V"}}}},
-    {"name": "it6721_set_current",
-     "description": "设定电流（A）。经 0–8A / 功率校验。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "i": {"type": "number", "minimum": 0, "maximum": 8,
-               "description": "目标电流 0–8 A"}}}},
-    {"name": "it6721_apply",
-     "description": "原子设定电压与电流（可只给其一）。先整体校验最终态再按安全顺序下发，避免中间态功率越限。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "v": {"type": "number", "minimum": 0, "maximum": 60},
-         "i": {"type": "number", "minimum": 0, "maximum": 8}}}},
-    {"name": "it6721_output",
-     "description": "开关电源输出（OUTP ON/OFF）。急停（on=false）在全局锁下仍放行；开输出会被全局锁拦截。",
-     "inputSchema": {"type": "object", "properties": {
-         "on": {"type": "boolean", "description": "true=输出开，false=输出关（急停）"}}}},
-    {"name": "it6721_autotune_configure",
-     "description": "配置自动微调：对象 V/I、起点/上下限/步进/间隔、跳跃点序列。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "target": {"type": "string", "enum": ["V", "I"]},
-         "value": {"type": "number"}, "min": {"type": "number"},
-         "max": {"type": "number"}, "step": {"type": "number"},
-         "interval": {"type": "number", "description": "每步间隔秒，最小 0.1"},
-         "jump_points": {"type": "array", "items": {"type": "number"},
-                         "description": "跳跃模式目标值序列，如 [2,5,9,16,8]"}}}},
-    {"name": "it6721_autotune_set",
-     "description": "手动设定自动微调对象到指定值（单步）。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "value": {"type": "number"}}}},
-    {"name": "it6721_autotune_nudge",
-     "description": "相对当前值微调 ±delta（单步）。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "delta": {"type": "number"}}}},
-    {"name": "it6721_autotune_start",
-     "description": "启动自动扫描：off/up(递增)/down(递减)/pingpong(往复)/jump(跳跃)。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "mode": {"type": "string", "enum": ["off", "up", "down", "pingpong", "jump"]}}}},
-    {"name": "it6721_autotune_stop",
-     "description": "停止自动扫描（急停类，全局锁下仍放行）。",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "it6721_sequence_set_steps",
-     "description": "设置序列步骤，每项 {v, i, hold(秒)}。全部经功率校验，任一越限即报错。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "steps": {"type": "array", "items": {
-             "type": "object",
-             "properties": {"v": {"type": "number"}, "i": {"type": "number"},
-                            "hold": {"type": "number"}}}}}}},
-    {"name": "it6721_sequence_run",
-     "description": "按当前步骤运行序列（可指定 loops / speed）。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {
-         "loops": {"type": "integer", "minimum": 1},
-         "speed": {"type": "number", "minimum": 0.1}}}},
-    {"name": "it6721_sequence_stop",
-     "description": "停止序列（急停类，全局锁下仍放行）。",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "it6721_sequence_pause",
-     "description": "暂停/恢复序列。全局锁开启时拒绝（仅停止放行）。",
-     "inputSchema": {"type": "object", "properties": {
-         "on": {"type": "boolean", "description": "true=暂停，false=恢复"}}}},
-    {"name": "it6721_record_start",
-     "description": "开始把轮询结果写 CSV。全局锁开启时拒绝。",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "it6721_record_stop",
-     "description": "停止记录并返回路径与行数（全局锁下仍放行）。",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "it6721_set_lock",
-     "description": "设置全局操作锁。on=true 时拦截所有写接口（急停除外）；on=false 解锁。始终放行。建议：真机操作前先 it6721_set_lock on:true 防误改。",
-     "inputSchema": {"type": "object", "properties": {
-         "on": {"type": "boolean", "description": "true=锁定，false=解锁"}}}},
-]
 
 
 # ==========================================================================
@@ -562,33 +620,36 @@ def _make_error(rid, code, message):
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
 
+def _error_result(rid, payload):
+    return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
+        payload, ensure_ascii=False)}], "isError": True})
+
+
 def _handle_tool_call(rid, params):
     name = params.get("name", "")
     args = params.get("arguments") or {}
     if name not in DISPATCH:
         return _make_error(rid, -32602, "Unknown tool: %s" % name)
     if not _guard_allows(name, args):
-        return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
-            {"error": "全局操作锁已启用，请先 it6721_set_lock on:false 解锁（急停动作仍可用）",
-             "locked": True}, ensure_ascii=False)}], "isError": True})
+        return _error_result(rid, {
+            "error": "全局操作锁已启用，请先 it6721_set_lock on:false 解锁（急停动作仍可用）",
+            "locked": True})
     _start_watchdog()
     try:
+        # v1.3.0 方案 C：业务调用前确保串口在线（v1.2.0 断裂点修复）
+        if name in _SERIAL_TOOLS:
+            _ensure_connected()
         data = DISPATCH[name](args)
     except PortBusyError as exc:
-        return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
-            {"error": str(exc), "type": "PortBusyError",
-             "hint": "另一个 WorkBuddy 会话或上位机正占用该串口。关闭其会话/页面，"
-                     "或等待锁 TTL 过期后重试；不要反复重连。"},
-            ensure_ascii=False)}], "isError": True})
-    except Exception as exc:   # noqa: BLE001 — 把任意异常转成 isError，不让进程崩
-        return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
-            {"error": str(exc), "type": type(exc).__name__}, ensure_ascii=False)}],
-            "isError": True})
+        return _error_result(rid, {
+            "error": str(exc), "type": "PortBusyError",
+            "hint": "另一 WorkBuddy 会话或上位机正占用该串口。关闭其会话/页面，"
+                    "或等待锁 TTL 过期后重试；不要反复重连。"})
+    except Exception as exc:   # noqa: BLE001 — 任意异常转 isError，不让进程崩
+        return _error_result(rid, {"error": str(exc), "type": type(exc).__name__})
     finally:
         _touch()
-        # 事务式释放：无后台任务则立即断开，避免串口被本会话长期独占
-        if name not in ("it6721_connect",) and not _has_active_job():
-            _release_serial(quiet=True)
+        # v1.3.0：不再每次调用后立即释放；由 20s 空闲 watchdog 统一释放
     return _make_result(rid, {"content": [{"type": "text", "text": json.dumps(
         data, ensure_ascii=False, default=str)}]})
 
@@ -605,7 +666,7 @@ def handle_message(msg):
         return _make_result(rid, {
             "protocolVersion": params.get("protocolVersion") or "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "it6721-control", "version": "1.2.0"}})
+            "serverInfo": {"name": "it6721-control", "version": "1.3.0"}})
     if method == "notifications/initialized":
         return None
     if method == "ping":
@@ -648,7 +709,6 @@ def main():
         if resp is not None:
             out.write(json.dumps(resp, ensure_ascii=False) + "\n")
             out.flush()
-    _cleanup()
 
 
 if __name__ == "__main__":
