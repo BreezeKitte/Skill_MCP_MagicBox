@@ -2,7 +2,7 @@
 name: jlink-mcp
 slug: jlink-mcp
 displayName: "Jlink-MCP 统一调试入口"
-version: "1.1.0"
+version: "1.2.0"
 description: "Unified J-Link MCP: one server, 16 tools. Use cmd_* for writes/flash/CPU control/core registers/DWARF static; hss_* for pure data reading (µs timestamps, kHz waveforms); jlink_route to auto-pick the channel from a plain-language task; rtt/sv for text logs & RTOS event analysis (need firmware instrumentation). Trigger on J-Link/Jlink, 烧录, 在线采样, 读波形, 高速采样, HSS, 电流环波形, CPU 控制, 内核寄存器, DWARF 地址, RTT, SystemView, 任务切换, FreeRTOS, OSEK, printf 日志, Jlink-MCP."
 agent_created: true
 ---
