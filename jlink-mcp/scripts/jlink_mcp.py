@@ -94,7 +94,7 @@ except Exception:  # noqa: BLE001
     ENGINE_EXE = None
     ENGINE_DLL = None
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 IRON_RULE = ("R11: omega/theta/appState are NOT proof of rotation. "
              "Only Hall bits toggling over time + user on-site look/listen.")
 
@@ -115,7 +115,7 @@ ROUTES = [
      "keys": ["真转", "转没转", "在抖", "原地抖", "hall", "霍尔", "位翻转", "验证旋转", "现场"],
      "tools": ["hss_guard"],
      "flow": "hss_session_start→hss_guard(hall_addr)→用户现场看/听→hss_stop",
-     "pre": "TLE9185 Hall: PTB0(A)/PTB12(B)/PTD4(C)；读完整 32 位",
+     "pre": "Hall 引脚映射与位宽须从当前板级配置取证；读完整 32 位",
      "note": "永不自动确认真转；omega/theta/appState 不是判据（R11）"},
     {"id": "rtos", "channel": "sv (外部 GUI + 固件插桩)",
      "keys": ["任务切换", "中断嵌套", "cpu load", "cpu占用", "优先级", "os", "osek",
@@ -272,14 +272,22 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "task": {"type": "string"}}, "required": ["task"]}},
     {"name": "rtt",
-     "description": "RTT text log. action=assess(check host tools/firmware instrumentation, no probe)|guide(how to add SEGGER_RTT to firmware)|read(Telnet :19021, needs active RTT session + firmware instrumented). Needs firmware instrumentation - current FOC has none.",
+     "description": "RTT text/binary log. action=assess(check host tools + optionally detect instrumentation via axf/elf/firmware)|guide(how to add SEGGER_RTT to firmware)|read(returns host commands only)|capture(REAL read via J-Link DLL: pin control block with addr, read a channel for seconds to out file; closes Commander/HSS first). Firmware instrumentation is project-specific; assess never assumes it.",
      "inputSchema": {"type": "object", "properties": {
-         "action": {"type": "string", "enum": ["assess", "guide", "read"]},
+         "action": {"type": "string", "enum": ["assess", "guide", "read", "capture"]},
+         "axf": {"type": "string"}, "elf": {"type": "string"}, "firmware": {"type": "string"},
          "host": {"type": "string"}, "port": {"type": "integer"},
-         "seconds": {"type": "number"}, "max_bytes": {"type": "integer"}},
+         "seconds": {"type": "number"}, "max_bytes": {"type": "integer"},
+         "addr": {"type": "string", "description": "RTT control block address (e.g. 0x20000100); set when auto-detect hangs"},
+         "channel": {"type": "integer", "description": "RTT channel to read (default 0)"},
+         "device": {"type": "string", "description": "target device name (default S32K144)"},
+         "speed": {"type": "integer", "description": "SWD speed kHz (default 4000)"},
+         "serial": {"type": "integer", "description": "J-Link serial number (0=auto)"},
+         "out": {"type": "string", "description": "raw binary output path"},
+         "json_out": {"type": "string", "description": "JSON stats/chunks output path"}},
          "required": ["action"]}},
     {"name": "sv",
-     "description": "SystemView RTOS/event analysis. action=assess(check SystemView.exe + CLI capability)|guide(firmware SEGGER_SYSVIEW instrumentation steps; supports OSEK/FreeRTOS)|cli(build SystemView.exe command for start/stop/export - GUI owns probe). Current firmware not instrumented.",
+     "description": "SystemView RTOS/event analysis. action=assess(check SystemView.exe + CLI capability)|guide(firmware SEGGER_SYSVIEW instrumentation steps; supports OSEK/FreeRTOS)|cli(build SystemView.exe command for start/stop/export - GUI owns probe). Instrumentation is project-specific and never assumed.",
      "inputSchema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["assess", "guide", "cli"]},
          "op": {"type": "string", "enum": ["start", "stop", "save", "export", "export-contexts", "export-terminal", "quit"]},
@@ -475,13 +483,23 @@ def t_route(args):
 
 
 def _seg_dir():
-    """Locate SEGGER J-Link install dir portably."""
+    """Locate SEGGER J-Link install dir portably (no hard-coded drive letter)."""
     import glob as _g
     bases = [os.environ.get("SEGGER_DIR")]
     if sys.platform == "win32":
-        bases += ["C:/Program Files/SEGGER/JLink_*", "C:/Program Files (x86)/SEGGER/JLink_*"]
+        # Derive Program Files roots from the environment so the skill works on
+        # any drive letter and on non-English Windows installs.
+        pf = os.environ.get("ProgramFiles")
+        pf86 = os.environ.get("ProgramFiles(x86)")
+        if pf:
+            bases.append(os.path.join(pf, "SEGGER", "JLink_*"))
+        if pf86:
+            bases.append(os.path.join(pf86, "SEGGER", "JLink_*"))
+        # Fallback only when the environment variables are absent.
+        if not pf and not pf86:
+            bases += [os.path.join(os.path.abspath(os.sep), "Program Files", "SEGGER", "JLink_*")]
     else:
-        bases += ["/opt/SEGGER/JLink*"]
+        bases += ["/opt/SEGGER/JLink*", "/usr/local/SEGGER/JLink*"]
     for b in bases:
         if not b:
             continue
@@ -500,14 +518,42 @@ def t_rtt(args):
         for name in ("JLinkRTTLogger.exe", "JLinkRTTClient.exe", "JLinkRTTViewer.exe"):
             tools[name] = os.path.isfile(os.path.join(seg, name))
     if action == "assess":
+        # Firmware instrumentation must NEVER be hard-coded per project. Probe the
+        # caller-supplied ELF/AXF (or source dir) when given; otherwise report
+        # "unknown" instead of a stale false that misleads every other project.
+        fw = args.get("axf") or args.get("elf") or args.get("firmware")
+        instrumented = None
+        evidence = []
+        if fw:
+            fw = str(fw)
+            if os.path.isfile(fw):
+                try:
+                    with open(fw, "rb") as _fp:
+                        _blob = _fp.read()
+                    for _sym in (b"SEGGER_RTT_Write", b"SEGGER_RTT_WriteString",
+                                 b"SEGGER_RTT", b"SEGGER RTT"):
+                        if _sym in _blob:
+                            evidence.append(_sym.decode("ascii", "replace"))
+                    instrumented = bool(evidence)
+                except OSError as _e:
+                    evidence.append("read failed: %s" % _e)
+            else:
+                evidence.append("firmware file not found: %s" % fw)
+        if instrumented is None:
+            note = ("firmware not specified — pass axf/elf/firmware to detect instrumentation. "
+                    "Do not assume any particular project's state.")
+        elif instrumented:
+            note = "RTT symbols found in firmware: %s" % ", ".join(evidence)
+        else:
+            note = "no RTT symbols in firmware; add SEGGER_RTT + a Write call first"
         return {"host_tools": tools, "segger_dir": seg,
                 "dll_rtt_api_exported": _dll_has_rtt(),
-                "firmware_instrumented": False,
-                "firmware_note": "Current FOC code has no SEGGER_RTT package (user confirmed 2026-12-02). "
-                                 "RTT data path is unavailable until firmware is instrumented.",
+                "firmware_instrumented": instrumented,
+                "firmware_evidence": evidence,
+                "firmware_note": note,
                 "bandwidth": "512B buffer: up to 3.5MB/s (high iface) / 1.1MB/s (regular J-Link); "
                              "ROM~500B, RAM 24B+(24+buffer)/ch (SEGGER official)",
-                "next": "rtt(action=guide) for exact firmware steps"}
+                "next": "rtt(action=guide) for exact firmware steps; rtt(action=read) for host commands"}
     if action == "guide":
         return {"title": "Add SEGGER RTT to Keil FOC firmware",
                 "steps": [
@@ -523,11 +569,14 @@ def t_rtt(args):
                             "RTT is a text/log channel, not a replacement for HSS waveform sampling.",
                             "Instrumentation occupies ROM/RAM and touches firmware -> rebuild + re-verify required."]}
     if action == "read":
+        if not seg:
+            raise RuntimeError("SEGGER J-Link install dir not found. Set SEGGER_DIR or install J-Link software.")
         if not tools.get("JLinkRTTLogger.exe"):
-            raise RuntimeError("JLinkRTTLogger.exe not found. Install SEGGER J-Link software.")
+            raise RuntimeError("JLinkRTTLogger.exe not found in %s." % seg)
         return {"status": "instructions_only",
-                "reason": "RTT read requires (a) firmware instrumentation and (b) an active J-Link RTT connection. "
-                          "Neither is present now; returning the exact commands instead of a fake read.",
+                "reason": "RTT read requires (a) firmware instrumentation and (b) a host reader that owns the probe. "
+                          "This tool returns the exact commands; use JLinkRTTLogger interactively or an active "
+                          "debug session with Telnet :19021. Probing state is NOT assumed here.",
                 "commands": [
                     "Terminal/channel 0: connect a Telnet client to %s:%d (after a debug session opens RTT)."
                     % (args.get("host") or "localhost", args.get("port") or 19021),
@@ -536,7 +585,28 @@ def t_rtt(args):
                     "RTT control block: put _SEGGER_RTT address from .map, or let J-Link auto-detect (needs exact device name).",
                 ],
                 "probe_note": _SV_PROBE_NOTE}
-    raise ValueError("rtt action must be assess|guide|read")
+    if action == "capture":
+        # Real RTT read via the J-Link DLL (no interactive JLinkRTTLogger).
+        # The DLL owns the probe exclusively: refuse if Commander/HSS are alive.
+        _probe_guard(hss_wanted=True)
+        import importlib.util as _ilu
+        cap_path = os.path.join(HERE, "rtt_capture.py")
+        if not os.path.isfile(cap_path):
+            raise RuntimeError("rtt_capture.py not found at %s (skill incomplete?)" % cap_path)
+        spec = _ilu.spec_from_file_location("rtt_capture", cap_path)
+        cap = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(cap)
+        return cap.capture_frames(
+            device=args.get("device") or "S32K144",
+            addr=args.get("addr"),
+            channel=int(args.get("channel", 0)),
+            seconds=float(args.get("seconds", 5.0)),
+            speed=int(args.get("speed", 4000)),
+            serial_no=int(args.get("serial", 0)),
+            out=args.get("out"),
+            json_out=args.get("json_out"),
+        )
+    raise ValueError("rtt action must be assess|guide|read|capture")
 
 
 def _dll_has_rtt():
@@ -571,9 +641,9 @@ def t_sv(args):
                                  "-recorder J-Link|UART|IP; -device; -if SWD|JTAG; -speed; -usb SN; -rttcbaddr"],
                 "footprint": "ROM<2KB, RAM~600B, <1% overhead @200MHz/10k events/s; timestamp 1 CPU cycle (5ns@200MHz)",
                 "rtos": "OSEK (via generic user events) / FreeRTOS V8-V11 native (V11 built-in); or bare-metal ISR events",
-                "firmware_instrumented": False,
-                "firmware_note": "Current FOC has no SEGGER_SYSVIEW package. Data path unavailable until instrumented.",
-                "licensing": "SEGGER Friendly License free for non-commercial/self-use (user confirmed self-use).",
+                "firmware_instrumented": None,
+                "firmware_note": "Instrumentation is project-specific and not auto-detected here; pass axf/elf or inspect symbols before claiming a data path.",
+                "licensing": "SEGGER Friendly License free for non-commercial/self-use; commercial use needs a SEGGER license — verify for your own use case.",
                 "next": "sv(action=guide) for firmware steps; sv(action=cli,op=...) to build the host command."}
     if action == "guide":
         return {"title": "Add SEGGER SystemView to OSEK / future FreeRTOS firmware",

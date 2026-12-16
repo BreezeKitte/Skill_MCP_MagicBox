@@ -2,7 +2,7 @@
 name: jlink-mcp
 slug: jlink-mcp
 displayName: "Jlink-MCP 统一调试入口"
-version: "1.2.0"
+version: "1.2.2"
 description: "Unified J-Link MCP: one server, 16 tools. Use cmd_* for writes/flash/CPU control/core registers/DWARF static; hss_* for pure data reading (µs timestamps, kHz waveforms); jlink_route to auto-pick the channel from a plain-language task; rtt/sv for text logs & RTOS event analysis (need firmware instrumentation). Trigger on J-Link/Jlink, 烧录, 在线采样, 读波形, 高速采样, HSS, 电流环波形, CPU 控制, 内核寄存器, DWARF 地址, RTT, SystemView, 任务切换, FreeRTOS, OSEK, printf 日志, Jlink-MCP."
 agent_created: true
 ---
@@ -27,6 +27,7 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
 | 地址/结构体/DWARF/axf/栈回溯 | 静态解析（不碰硬件） | `cmd_dwarf` |
 | 任务切换/中断嵌套/CPU 占用/OS（OSEK/FreeRTOS） | RTOS 事件 | `sv`（**需固件插桩**） |
 | printf/日志/串口替代 | 文本日志 | `rtt`（**需固件插桩**） |
+| 逐拍二进制帧/观测器 cycle/打点抓取 | RTT 真读 | `rtt(action="capture", addr=0x..., channel=0, out=...)`（**需固件插桩 + 控制块地址**） |
 | 指令级覆盖率/J-Trace | 外部工具（不在 MCP） | 需 ETM 引脚【待查证】 |
 | 自检/供电/会话 | 状态 | `jlink_status` |
 
@@ -37,7 +38,7 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
 `jlink_route`(自动路由) · `jlink_status` · `cmd_exec` · `cmd_session` · `cmd_flash` ·
 `cmd_write` · `cmd_control` · `cmd_regs` · `cmd_dwarf` · `cmd_build_script` ·
 `hss_session_start` · `hss_capture` · `hss_guard` · `hss_stop` ·
-`rtt`(assess/guide/read) · `sv`(assess/guide/cli)
+`rtt`(assess/guide/read/capture) · `sv`(assess/guide/cli)
 
 ## 最短流程
 1. `jlink_status(check="selftest")` → 环境 + mock 自检（不碰真机）。
@@ -58,7 +59,14 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
 - HSS 速率上限看探针型号（Ultra 单变量实测约 11 kHz，本机 2026-12-02）；属 J-Link SDK 授权，商用需 SEGGER 许可。
 - **RTT**：主机侧本机 V888 导出 `JLINK_RTTERMINAL_Control/Read/Write` + 有 `JLinkRTTLogger/Client/Viewer.exe`；
   但**目标固件必须插桩**（ROM~500B、RAM 24B+(24+buffer)/ch；512B 缓冲 3.5MB/s@Pro / 1.1MB/s@普通，SEGGER 官方）。
-  **当前 FOC 无 RTT 包（用户 12-02 确认）→ 数据流不通，`rtt` 只给 assess/guide/read 指引。**
+- **`rtt(action="capture")` 真实读取（v1.2.2 新增）**：`JLinkRTTLogger.exe` 交互式喂参不可靠、且自动检测控制块常卡在
+  "Searching for RTT Control Block..."。`capture` 直接用 ctypes 调 DLL 的 `JLINK_ExecCommand("SetRTTAddr 0x…")`
+  + `JLINK_RTTERMINAL_Control(0=START)` + `JLINK_RTTERMINAL_Read(ch, buf, n)` 循环读，落盘 raw bin + 可选 JSON 统计。
+  - **必传 `addr`**：控制块地址，从 axf 符号 `_SEGGER_RTT` 取（`fromelf -s <axf> | grep _SEGGER_RTT`）；不传则依赖自动检测（易卡）。
+  - 独占探针：call 前必须关 Commander 会话 + HSS（`_probe_guard` 强制）；capture 内部自带 Open→Connect→Read→STOP→Close。
+  - 通道：channel 0 是 terminal（64B 二进制帧如 g_kseg_last 也走这里），1+ 需固件 `SEGGER_RTT_ConfigUpBuffer`。
+  - 实现见 `scripts/rtt_capture.py`（仅 stdlib + 系统 J-Link DLL，无第三方依赖，可独立 CLI 运行）。
+  - 分享：整个 `jlink-mcp/` 目录拷给对方即可；DLL 由 `find_jlink_dll()` 自动定位（env `JLINK_DLL_PATH` 可覆盖）。
 - **SystemView**：本机有 `SystemView.exe` + CLI（UM08027 v4.10 §3.14：`-start/-stop/-save/-export`，TCP `localhost:19050` 控单实例）；
   固件插桩 SEGGER_SYSVIEW（ROM<2KB/RAM~600B/<1% @200MHz 10k events/s；时间戳 1 CPU cycle=5ns@200MHz）；
   支持 OSEK（经通用事件）、FreeRTOS V8–V11（V11 原生）。**当前固件无插桩→同样只 assess/guide/cli。**

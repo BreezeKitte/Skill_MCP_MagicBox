@@ -1,16 +1,30 @@
 # CHANGELOG
 
-## 1.2.0 (2026-12-02, 自包含：两个后端并入 _backend/)
-- **单一引擎版本（用户硬要求）**：Commander(`JLink.exe`)、HSS(`JLink_x64.dll`)、后续 RTT/SystemView，
-  必须来自**同一个已安装版本，且是最新版本**。
-  - 修复 `find_jlink_dll._version()`：`\d{5,}` 匹配不到 `JLink_V988`，全部安装被判版本 0，
-    排序退化 => HSS 曾选 V8.88 而 Commander 跑 V9.88。
-  - `jlink_mcp.py` 由 `resolve_exe()` 取最新安装，把 `JLINK_DLL_PATH` 钉成同目录 `JLink_x64.dll`。
-- **HSS settle 修复**：`attach=true` 原先不 settle，而 `Connect` 仍复位目标 => 采到未初始化 `.bss`
-  （全 0，曾被误判为"HSS 读不到 RAM"）。现两条路径都先 `settle_ms` 再 `Go`。
-- 并入的 `jlink-live-monitor` 由仓库旧版 0.1.0 换成 0.2.7（0.1.0 缺 `t_hss_*`）。
-- 真机验收见 `verification/v1.2.0_report.md`。
+## 1.2.2 (2026-12-16, rtt capture：真实 RTT 读取，绕过交互式 Logger)
 
+- 新增 `rtt(action="capture")`：用 ctypes 直调 J-Link DLL 的 `JLINK_ExecCommand("SetRTTAddr 0x…")` +
+  `JLINK_RTTERMINAL_Control(0=START)` + `JLINK_RTTERMINAL_Read(ch, buf, n)` 循环读，落盘 raw bin + 可选 JSON 统计。
+- 起因：`JLinkRTTLogger.exe` 交互式喂参不可靠、自动检测控制块卡在 "Searching for RTT Control Block..."（2026-12-16 实测）。
+- 新脚本 `scripts/rtt_capture.py`：仅 stdlib + 系统 J-Link DLL，`find_jlink_dll()` 自动定位（与 live-monitor 同策略），
+  可独立 CLI 运行；API 签名来自 SEGGER RTT Terminal API（对照 Debian bluez monitor/jlink.c 的 dlsym）。
+- `t_rtt` 的 capture 分支强制 `_probe_guard(hss_wanted=True)`：Commander/HSS 会话活着时拒绝（探针独占）。
+- SKILL.md 决策表 + 能力边界补充 capture 用法（必传 `addr` 从 axf 的 `_SEGGER_RTT` 取）。
+- 分享性不变：整个目录拷给对方即可，无本地路径/项目状态硬编码。
+- 验证：`py_compile` 通过；`rtt_capture.py --help` / `find_jlink_dll()` 硬件无关自检通过。
+
+## 1.2.1 (2026-12-02, 分享就绪：去项目状态与本地路径依赖)
+
+- 用户要求：本 skill 会分享给其他人，**本地环境/路径 0 依赖**。
+- `rtt(action=assess)` 原先硬编码 `firmware_instrumented: false` + "Current FOC has no SEGGER_RTT package (user confirmed 2026-12-02)"，对任何其它项目都是假结论。改为：
+  - 接受 `axf`/`elf`/`firmware` 参数，扫描固件二进制中的 `SEGGER_RTT*` 符号动态判定；
+  - 未指定固件时返回 `None`（unknown）而非 `false`，并明确提示"不要假设任何项目的状态"。
+- `rtt(action=read)` 删除 "Neither is present now" 的项目状态断言，改为只返回主机命令。
+- `sv(action=assess)` 同样去掉 "Current FOC has no SEGGER_SYSVIEW" 硬编码，改为 `None` + 项目无关提示；授权说明不再声称"user confirmed self-use"，改为让使用者自行核对。
+- `jlink_route` 的 rotation 路由前置条件由硬编码 "TLE9185 Hall: PTB0/PTB12/PTD4" 改为"从当前板级配置取证"。
+- `_seg_dir()` 不再硬编码 `C:/Program Files`，改用 `ProgramFiles` / `ProgramFiles(x86)` 环境变量；非 Windows 增加 `/usr/local/SEGGER/JLink*`；仅当环境变量缺失时回退到根目录下的 `Program Files`。
+- 验证：`py_compile` 通过；`rtt(assess)` 无 axf → `None`，带本项目 axf → `True` 且证据列出 `SEGGER_RTT_Write`/`WriteString`/`SEGGER RTT`。
+
+## 1.2.0 (2026-12-02, 自包含：两个后端并入 _backend/)
 
 - 用户要求：把 jlink_mcp.py 内部依赖的 jlink-commander/scripts 与 jlink-live-monitor/scripts
   合并进 Jlink-MCP，使这两个 skill 可以删除。
