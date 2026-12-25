@@ -94,7 +94,7 @@ except Exception:  # noqa: BLE001
     ENGINE_EXE = None
     ENGINE_DLL = None
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 IRON_RULE = ("R11: omega/theta/appState are NOT proof of rotation. "
              "Only Hall bits toggling over time + user on-site look/listen.")
 
@@ -104,11 +104,26 @@ IRON_RULE = ("R11: omega/theta/appState are NOT proof of rotation. "
 # guessing among 16 tools. Highest score wins; ties -> first (most specific).
 # ---------------------------------------------------------------------------
 ROUTES = [
+    {"id": "orchestrate", "channel": "cmd_* + rtt(hss) 分两次连接",
+     "keys": ["一条龙", "编排", "复位后采样", "写参数再抓", "先写后读", "整体", "自动化", "一键", "orchestrate"],
+     "tools": ["cmd_session", "rtt(action=capture)"],
+     "speed_khz": 20000,
+     "flow": "阶段1(控制,4MHz): cmd_session(open,go=false)→settle→g→cmd_write→读回→close；"
+             "阶段2(RTT,20MHz): rtt(action=capture,addr=...,speed=20000,fast=true)→分析→it6721_output(false)",
+     "pre": "两阶段物理互斥(Commander 写 connect 复位 CPU，RTT capture 也复位)，绝不可同会话；"
+            "关键参数固化进 main.c 更可靠(C56)；调试完必须关电回读",
+     "note": "智能化编排：自动选通道+频率档+互斥切换，但跨协议单次连接物理上不成立",
+     "plan": [
+         {"step": 1, "channel": "cmd_*", "speed_khz": 4000, "action": "reset/write/verify", "probe": " Commander 独占"},
+         {"step": 2, "channel": "rtt", "speed_khz": 20000, "action": "boot capture (R10 + fast)", "probe": "DLL 独占，先确认阶段1已 close"},
+         {"step": 3, "action": "power off + readback", "tool": "it6721_output(false)"},
+     ]},
     {"id": "waveform", "channel": "hss_*",
      "keys": ["波形", "采样", "高频", "电流环", "iq", "id", "观测器", "omega", "theta",
               "抖", "纹波", "噪声", "连续", "时序", "us", "µs", "高速", "sample", "waveform"],
      "tools": ["hss_session_start", "hss_capture", "hss_stop"],
-     "flow": "关 Commander 会话→hss_session_start(power_confirmed=true)→hss_capture(blocks)→hss_stop",
+     "speed_khz": 20000,
+     "flow": "关 Commander 会话→hss_session_start(power_confirmed=true,speed=20000)→hss_capture(blocks)→hss_stop",
      "pre": "电源已确认；地址来自本次 .map；Hall/波形判据用物理证据",
      "note": "R13：读数据只用 HSS/Live Monitor，禁止单点 mem 读下动态结论"},
     {"id": "rotation", "channel": "hss_guard",
@@ -125,11 +140,14 @@ ROUTES = [
      "pre": "固件需加 SEGGER_SYSVIEW + RTT(ROM<2KB/RAM~600B/<1%)；GUI 独占探针",
      "note": "当前固件无插桩→只能用 assess 看工具链；数据流要等插桩"},
     {"id": "log", "channel": "rtt (固件插桩 + 主机工具)",
-     "keys": ["日志", "printf", "打印", "log", "串口", "uart", "文本回传", "状态打印"],
-     "tools": ["rtt(action=assess)", "rtt(action=guide)"],
-     "flow": "rtt(assess)→固件加 SEGGER_RTT(ROM~500B/RAM24B+ch)→RTTLogger.exe 或 Telnet:19021",
-     "pre": "固件需插桩；同一时刻只允许一个主机程序读 RTT",
-     "note": "替代 UART 日志线；512B 缓冲可达 3.5MB/s(Pro)/1.1MB/s(普通)"},
+     "keys": ["日志", "printf", "打印", "log", "串口", "uart", "文本回传", "状态打印",
+              "逐拍", "二进制帧", "rtt", "吞吐", "抓数", "抓帧"],
+     "tools": ["rtt(action=capture)", "rtt(action=assess)", "rtt(action=guide)"],
+     "speed_khz": 20000,
+     "flow": "rtt(action=capture,addr=0x...,speed=20000,fast=true) 一次 connect→R10 boot→紧密轮询→落盘；"
+             "或 rtt(assess)→固件插桩→RTTLogger.exe",
+     "pre": "固件需插桩 + 控制块地址(从 axf 的 _SEGGER_RTT 取)；同一时刻只允许一个主机程序读 RTT",
+     "note": "实测 J-Link Ultra V7+S32K144：20MHz+fast=1.385MB/s/94.8%解码；30MHz 崩、50MHz 连不上"},
     {"id": "flash", "channel": "cmd_*",
      "keys": ["烧录", "刷写", "下载", "hex", "固件", "flash", "verify", "校验", "擦除", "erase"],
      "tools": ["cmd_flash"],
@@ -281,8 +299,10 @@ TOOLS = [
          "addr": {"type": "string", "description": "RTT control block address (e.g. 0x20000100); set when auto-detect hangs"},
          "channel": {"type": "integer", "description": "RTT channel to read (default 0)"},
          "device": {"type": "string", "description": "target device name (default S32K144)"},
-         "speed": {"type": "integer", "description": "SWD speed kHz (default 4000)"},
+         "speed": {"type": "integer", "description": "SWD speed kHz (default 20000 = measured optimum; stable 1000..20000, 30000 collapses, 50000 fails)"},
          "serial": {"type": "integer", "description": "J-Link serial number (0=auto)"},
+         "settle": {"type": "number", "description": "settle seconds while halted at reset vector (R10, default 1.8)"},
+         "fast": {"type": "boolean", "description": "tight poll, zero per-call logging (default true; prevents RTT up-buffer tearing)"},
          "out": {"type": "string", "description": "raw binary output path"},
          "json_out": {"type": "string", "description": "JSON stats/chunks output path"}},
          "required": ["action"]}},
@@ -338,6 +358,19 @@ def t_status(args):
         out["routing"] = {"write/control/core": "cmd_*", "data/read/high-freq": "hss_*",
                           "auto-router": "jlink_route(task=...)", "rtos/events": "sv (needs firmware instrumentation)",
                           "text-log": "rtt (needs firmware instrumentation)"}
+        import importlib.util as _ilu
+        _cap_path = os.path.join(HERE, "rtt_capture.py")
+        if os.path.isfile(_cap_path):
+            _spec = _ilu.spec_from_file_location("rtt_capture", _cap_path)
+            _cap = _ilu.module_from_spec(_spec)
+            _spec.loader.exec_module(_cap)
+            out["swd_speeds"] = {
+                "profiles": _cap.SWD_SPEED_PROFILES,
+                "default_khz": _cap.SWD_SPEED_DEFAULT,
+                "stable_max_khz": _cap.SWD_SPEED_STABLE_MAX,
+                "note": "Measured on J-Link Ultra V7 + S32K144 (2026-12-26, R15). "
+                        "Other probes/targets: sweep before raising; 30000 collapses, 50000 fails connect.",
+            }
     if check in ("probe", "all"):
         out["probe"] = CMD.t_hw_status(_strip(args, {"check"}))
     if check in ("selftest", "all"):
@@ -475,11 +508,17 @@ def t_route(args):
                 "channels": sorted({r["channel"] for r in ROUTES})}
     best = scored[0]
     _, r, hits = best
-    return {"matched": True, "task": task, "route": r["id"], "channel": r["channel"],
-            "tools": r["tools"], "flow": r["flow"], "prerequisites": r["pre"],
-            "note": r["note"], "matched_keywords": hits,
-            "alternatives": [{"id": x[1]["id"], "channel": x[1]["channel"]}
-                             for x in scored[1:4]]}
+    out = {"matched": True, "task": task, "route": r["id"], "channel": r["channel"],
+           "tools": r["tools"], "flow": r["flow"], "prerequisites": r["pre"],
+           "note": r["note"], "matched_keywords": hits,
+           "alternatives": [{"id": x[1]["id"], "channel": x[1]["channel"]}
+                            for x in scored[1:4]]}
+    if "speed_khz" in r:
+        out["speed_khz"] = r["speed_khz"]
+    if "plan" in r:
+        out["plan"] = r["plan"]
+    out["speed_profiles_note"] = "SWD speed is configurable per call (speed_khz); see jlink_status(check=sessions).swd_speeds"
+    return out
 
 
 def _seg_dir():
@@ -601,10 +640,12 @@ def t_rtt(args):
             addr=args.get("addr"),
             channel=int(args.get("channel", 0)),
             seconds=float(args.get("seconds", 5.0)),
-            speed=int(args.get("speed", 4000)),
+            speed=int(args.get("speed", cap.SWD_SPEED_DEFAULT)),
             serial_no=int(args.get("serial", 0)),
+            settle=float(args.get("settle", 1.8)),
             out=args.get("out"),
             json_out=args.get("json_out"),
+            fast=bool(args.get("fast", True)),
         )
     raise ValueError("rtt action must be assess|guide|read|capture")
 
@@ -627,8 +668,14 @@ def t_sv(args):
     action = args.get("action")
     sv_exe = None
     if sys.platform == "win32":
-        for base in ("C:/Program Files/SEGGER/SystemView/SystemView.exe",
-                     os.environ.get("SYSTEMVIEW_EXE")):
+        bases = [os.environ.get("SYSTEMVIEW_EXE")]
+        for key in ("ProgramFiles", "ProgramFiles(x86)"):
+            pf = os.environ.get(key)
+            if pf:
+                bases.append(os.path.join(pf.replace("\\", "/"), "SEGGER", "SystemView", "SystemView.exe"))
+        if not any(bases):  # fallback only when env vars are absent
+            bases.append("C:/Program Files/SEGGER/SystemView/SystemView.exe")
+        for base in bases:
             if base and os.path.isfile(base):
                 sv_exe = base
                 break

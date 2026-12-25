@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 1.3.0 (2026-12-26, SWD 时钟可配置 + 20MHz 默认 + fast 紧密轮询 + 一条龙编排)
+
+- 用户诉求：把"12MHz SWD + RTT"升级进 Jlink-MCP/Skill，实测最高稳定频率、频率可配置/可选，去绝对路径依赖（分享给其他人），上传 GitHub 版本管理；尽可能简单化/自动化/智能化。
+- **A · SWD 频率实测**（`bench/_scripts/sweep_swd_speed_20261226.py`，J-Link Ultra V7 / DLL V9.88 / 3s 每档）：
+  - 20MHz + fast 最优：`1385327 B/s`、`94.78%` 解码率、`12309` clean 帧、`10056` CLOSED 帧，`valid320_hits≈clean_frames` 零伪锚；
+  - 30MHz 硬拐点崩溃（解码 9.46%）、50MHz Connect 失败；1000kHz 吞吐 72KB/s 无法解码；
+  - 订正旧误判：真实瓶颈是主机读速不足导致 RTT up-buffer 覆盖撕裂，提频 + fast 紧密轮询把读速拉过产帧率后撕裂基本消失（不是"帧同步"问题）。
+- **B1 · 时钟可配置化**：`rtt_capture.py` 新增 `SWD_SPEED_PROFILES`（8 档实测表）、`SWD_SPEED_DEFAULT=20000`、`SWD_SPEED_STABLE_MAX=20000`；`capture_frames` 暴露 `speed`/`settle`/`fast`，默认 20MHz + `fast=True` + R10 boot 时序（halt→SetRTTAddr→settle1.8s→Go→立刻 RTT_START→tight poll，Go 后不 connect/halt）。
+- **B2 · 统一编排入口**：`jlink_route` 新增 `orchestrate` 路由（一条龙：`cmd_*` 4MHz 写/复位 → `rtt` 20MHz 抓 → `it6721_output(false)`），返回 `speed_khz` 与 `plan`；`jlink_status(check=sessions)` 暴露 `swd_speeds` 档位表；工具数保持 16 不增。
+- **B3 · 吞吐加固**：`fast=True` 零 Python per-call 记录、紧密轮询 + 直接写盘，避免 chunks.append 把调用频率压低导致 ring 撕裂。
+- **去绝对路径**：`rtt_capture.py` / `hss.py` / `core.py` 的 `find_jlink_dll()` / `_candidate_exe_paths()` 改用 `ProgramFiles`/`ProgramFiles(x86)` 环境变量推导，仅缺失时回退固定 SEGGER 目录；`jlink_mcp.py` 的 SystemView 路径同样改 env 推导。
+- **真机 E2E 验证**（2026-12-26，重烧交付基线 `38d24f15…a3be` 后）：`capture_frames(speed=20000, fast=True)` 抓 `4159689 B / 3s = 1386563 B/s`，解码率 `94.58%`、`12295` clean 帧（零伪锚）、`9996` CLOSED 帧，与 A 扫频基准吻合；随后 `it6721_output(false)` 回读 `v=0.174V / i=0.0A / link_lost=false`。
+- 文档同步：`SKILL.md`、`references/jlink-service-landscape.md` 写入 20MHz 档位表、R10+fast 时序、orchestrate 路由、分享规则。
+- 验证：`py_compile` 通过；initialize=1.3.0、tools/list=16、6 个 route 用例全通过。
+- 工具数不变（16）；分享性：运行时代码 0 用户名路径依赖，`_backend/*/tests/` 历史证据含本机路径仅留档不参与运行。
+
 ## 1.2.2 (2026-12-16, rtt capture：真实 RTT 读取，绕过交互式 Logger)
 
 - 新增 `rtt(action="capture")`：用 ctypes 直调 J-Link DLL 的 `JLINK_ExecCommand("SetRTTAddr 0x…")` +

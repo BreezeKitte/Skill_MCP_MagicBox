@@ -44,18 +44,47 @@ import time
 RTT_CTRL_START = 0   # JLINK_RTTERMINAL_Control command: START
 RTT_CTRL_STOP = 1    # ... STOP
 
+# SWD clock profiles measured on J-Link Ultra V7 + S32K144 (2026-12-26, R15):
+#   speed_khz : throughput B/s (fast poll) / valid320 decode ratio
+#   1000:  72.5K / 0.0%   (host read slower than up-buffer -> total loss)
+#   2000: 143.9K / 32.2%
+#   4000: 283.3K / 66.4%
+#   8000: 557.1K / 82.4%
+#  12000: 825.5K / 88.9%
+#  16000: 1076.6K / 88.1%
+#  20000: 1385.3K / 94.8%  <-- optimum: decode ratio peak, near-zero spurious anchors
+#  30000: 1398.4K / 9.5%   (hard knee: throughput flat, decode collapses)
+#  50000: Connect failed (-1)
+# Root cause of tearing: RTT up-buffer overwrite when host read rate < firmware
+# production rate. Raising SWD clock past production rate removes the tearing.
+SWD_SPEED_PROFILES = [
+    {"speed_khz": 1000, "throughput_Bps": 72485, "decode_pct": 0.0},
+    {"speed_khz": 2000, "throughput_Bps": 143947, "decode_pct": 32.2},
+    {"speed_khz": 4000, "throughput_Bps": 283322, "decode_pct": 66.4},
+    {"speed_khz": 8000, "throughput_Bps": 557129, "decode_pct": 82.4},
+    {"speed_khz": 12000, "throughput_Bps": 825501, "decode_pct": 88.9},
+    {"speed_khz": 16000, "throughput_Bps": 1076582, "decode_pct": 88.1},
+    {"speed_khz": 20000, "throughput_Bps": 1385327, "decode_pct": 94.8},
+    {"speed_khz": 30000, "throughput_Bps": 1398417, "decode_pct": 9.5},
+]
+SWD_SPEED_DEFAULT = 20000      # measured optimum (highest decode ratio)
+SWD_SPEED_STABLE_MAX = 20000   # 30000 collapses, 50000 fails connect
+
 
 def find_jlink_dll(preferred_version=None):
-    """Locate J-Link DLL portably (env override > common install dirs, newest first)."""
+    """Locate J-Link DLL portably (env override > ProgramFiles-derived dirs, newest first)."""
     candidates = []
     env = os.environ.get("JLINK_DLL_PATH")
     if env:
         candidates.append(env)
     if sys.platform == "win32":
-        bases = ["C:/Program Files/SEGGER", "C:/Program Files (x86)/SEGGER"]
-        pf = os.environ.get("ProgramFiles")
-        if pf and pf.replace("\\", "/") not in bases:
-            bases.append(pf.replace("\\", "/"))
+        bases = []
+        for key in ("ProgramFiles", "ProgramFiles(x86)"):
+            pf = os.environ.get(key)
+            if pf:
+                bases.append(os.path.join(pf.replace("\\", "/"), "SEGGER"))
+        if not bases:  # fallback only when env vars are absent
+            bases = ["C:/Program Files/SEGGER", "C:/Program Files (x86)/SEGGER"]
         for base in bases:
             candidates += glob.glob(os.path.join(base, "JLink_*", "JLink_x64.dll"))
             candidates += glob.glob(os.path.join(base, "JLink_*", "JLink.dll"))
@@ -137,9 +166,19 @@ def _check(rc, what):
 
 
 def capture_frames(device="S32K144", addr=None, channel=0, seconds=5.0,
-                   speed=4000, serial_no=0, out=None, json_out=None,
-                   buf_size=4096, settle=0.3, poll_s=0.002, reset_type=0):
+                   speed=SWD_SPEED_DEFAULT, serial_no=0, out=None, json_out=None,
+                   buf_size=65536, settle=1.8, poll_s=0.002, reset_type=0,
+                   fast=True):
     """Connect to probe, start RTT, read `channel` for `seconds`, write raw bytes.
+
+    R10 sequence: connect resets+halts at reset vector -> SetRTTAddr while halted
+    -> settle (power/pre-driver stable) -> Go -> RTT START immediately (no sleep)
+    -> tight poll -> STOP. Never connect/halt after Go.
+
+    fast=True (default): zero per-call Python logging, tight poll + direct write.
+    This is the key anti-tearing measure: host read rate must exceed firmware
+    up-buffer production rate, otherwise ring overwrite corrupts frame boundaries
+    (measured 2026-12-26: 20MHz + fast -> 94.8% decode vs 12MHz -> 88.9%).
 
     The J-Link DLL owns the probe for the whole call: close Commander/HSS
     sessions before calling (the MCP wrapper enforces this via _probe_guard).
@@ -182,18 +221,20 @@ def capture_frames(device="S32K144", addr=None, channel=0, seconds=5.0,
             raise RuntimeError("Connect did not establish target (check power/VTref)")
         phase("CONNECT", "halted=%s" % bool(f["is_halted"]()))
 
-        # R10: settle after reset, then run the firmware before reading RTT.
-        time.sleep(settle)
-        _check(f["go"](), "Go")
-        time.sleep(0.2)
-        phase("GO", "firmware running")
-
-        # Pin RTT control block so the auto-detect RAM scan (which hangs) is skipped.
+        # Pin RTT control block while halted so the auto-detect RAM scan (which hangs) is skipped.
         if addr is not None:
             a = int(addr, 0) if isinstance(addr, str) else int(addr)
             e = _exec(f, "SetRTTAddr 0x%08X" % a)
             phase("SET_RTT_ADDR", "0x%08X err=%s" % (a, e or "OK"))
 
+        # R10: settle after reset with CPU halted at reset vector, then Go.
+        time.sleep(settle)
+        phase("SETTLE_DONE", "%.2fs" % settle)
+        _check(f["go"](), "Go")
+        phase("GO", "firmware initializing from reset vector")
+
+        # Start RTT immediately after Go (<1ms in-process, no sleep) so the boot
+        # segment from t0 is not lost to the small up-buffer.
         rc = f["rtt_ctrl"](RTT_CTRL_START, None)
         phase("RTT_START", "rc=%d" % rc)
         if rc != 0:
@@ -203,18 +244,30 @@ def capture_frames(device="S32K144", addr=None, channel=0, seconds=5.0,
         chunks = []
         total = 0
         t0 = time.time()
+        t_end = t0 + seconds
         fh = open(out, "wb") if out else None
+        rtt_read = f["rtt_read"]
+        ch = int(channel)
         try:
-            while (time.time() - t0) < seconds:
-                n = f["rtt_read"](int(channel), buf, buf_size)
-                if n > 0:
-                    data = buf.raw[:n]
-                    if fh:
-                        fh.write(data)
-                    chunks.append({"t_s": round(time.time() - t0, 6), "n": n})
-                    total += n
-                else:
-                    time.sleep(poll_s)
+            if fast:
+                # Zero Python per-call overhead: tight poll + direct write.
+                while time.time() < t_end:
+                    n = rtt_read(ch, buf, buf_size)
+                    if n > 0:
+                        if fh:
+                            fh.write(buf.raw[:n])
+                        total += n
+            else:
+                while time.time() < t_end:
+                    n = rtt_read(ch, buf, buf_size)
+                    if n > 0:
+                        data = buf.raw[:n]
+                        if fh:
+                            fh.write(data)
+                        chunks.append({"t_s": round(time.time() - t0, 6), "n": n})
+                        total += n
+                    else:
+                        time.sleep(poll_s)
         finally:
             if fh:
                 fh.close()
@@ -242,17 +295,22 @@ def main(argv=None):
     ap.add_argument("--addr", default=None, help="RTT control block address, e.g. 0x20000100")
     ap.add_argument("--channel", type=int, default=0)
     ap.add_argument("--seconds", type=float, default=5.0)
-    ap.add_argument("--speed", type=int, default=4000)
+    ap.add_argument("--speed", type=int, default=SWD_SPEED_DEFAULT,
+                    help="SWD clock kHz (default %d = measured optimum; stable max %d)" %
+                         (SWD_SPEED_DEFAULT, SWD_SPEED_STABLE_MAX))
     ap.add_argument("--serial", type=int, default=0)
+    ap.add_argument("--settle", type=float, default=1.8, help="settle seconds while halted at reset vector (R10)")
     ap.add_argument("--out", default=None, help="raw binary output path")
     ap.add_argument("--json", dest="json_out", default=None)
     ap.add_argument("--no-reset", action="store_true", help="skip reset (attach to running target)")
+    ap.add_argument("--no-fast", action="store_true", help="log per-call chunks instead of tight poll")
     a = ap.parse_args(argv)
     try:
         r = capture_frames(device=a.device, addr=a.addr, channel=a.channel,
                            seconds=a.seconds, speed=a.speed, serial_no=a.serial,
-                           out=a.out, json_out=a.json_out,
-                           reset_type=0 if not a.no_reset else 7)
+                           settle=a.settle, out=a.out, json_out=a.json_out,
+                           reset_type=0 if not a.no_reset else 7,
+                           fast=not a.no_fast)
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0
     except Exception as exc:  # noqa: BLE001

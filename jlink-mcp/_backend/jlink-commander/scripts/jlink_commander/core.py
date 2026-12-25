@@ -11,28 +11,30 @@ import os
 import re
 import glob
 import shutil
+import sys
 import tempfile
 import subprocess
 
-# 兜底默认值（旧版固定路径）；实际运行时优先自动探测最新安装，避免写死版本号。
-DEFAULT_JLINK_EXE = "C:/Program Files/SEGGER/JLink_V988/JLink.exe"
+# 兜底默认值（仅当自动探测全部失败时使用，不含固定版本号）。
+DEFAULT_JLINK_EXE = "JLink.exe"
 
 
 def _candidate_exe_paths():
-    """可能的 JLink 可执行文件位置（不依赖固定版本号，按版本降序返回）。
+    """可能的 JLink 可执行文件位置（不依赖固定版本号/盘符，按版本降序返回）。
 
-    Windows 默认装到 C:/Program Files/SEGGER/JLink_Vxxxx/JLink.exe；
-    Linux/macOS 常见 /opt/SEGGER/JLink/JLinkExe。返回列表已按版本号从新到旧排序。
+    Windows 从 ProgramFiles / ProgramFiles(x86) 环境变量推导 SEGGER 目录；
+    Linux/macOS 常见 /opt/SEGGER/JLink、/Applications/SEGGER/JLink。
+    返回列表已按版本号从新到旧排序。
     """
     found = []
-    bases = [
-        os.environ.get("ProgramFiles", "C:/Program Files"),
-        os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"),
-        "C:/Program Files/SEGGER",
-        "C:/Program Files (x86)/SEGGER",
-        "/opt/SEGGER/JLink",
-        "/Applications/SEGGER/JLink",
-    ]
+    bases = []
+    for key in ("ProgramFiles", "ProgramFiles(x86)"):
+        pf = os.environ.get(key)
+        if pf:
+            bases.append(os.path.join(pf.replace("\\", "/"), "SEGGER"))
+    if not bases and sys.platform == "win32":  # fallback only when env vars are absent
+        bases = ["C:/Program Files/SEGGER", "C:/Program Files (x86)/SEGGER"]
+    bases += ["/opt/SEGGER/JLink", "/Applications/SEGGER/JLink"]
     for base in bases:
         if not base or not os.path.isdir(base):
             continue

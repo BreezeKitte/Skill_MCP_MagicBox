@@ -83,10 +83,13 @@ def find_jlink_dll(preferred_version=None):
     if env:
         candidates.append(env)
     if sys.platform == "win32":
-        bases = ["C:/Program Files/SEGGER", "C:/Program Files (x86)/SEGGER"]
-        pf = os.environ.get("ProgramFiles")
-        if pf and pf.replace("\\", "/") not in bases:
-            bases.append(pf.replace("\\", "/"))
+        bases = []
+        for key in ("ProgramFiles", "ProgramFiles(x86)"):
+            pf = os.environ.get(key)
+            if pf:
+                bases.append(os.path.join(pf.replace("\\", "/"), "SEGGER"))
+        if not bases:  # fallback only when env vars are absent
+            bases = ["C:/Program Files/SEGGER", "C:/Program Files (x86)/SEGGER"]
         for base in bases:
             candidates += glob.glob(os.path.join(base, "JLink_*", "JLink_x64.dll"))
             candidates += glob.glob(os.path.join(base, "JLink_*", "JLink.dll"))

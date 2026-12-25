@@ -2,7 +2,7 @@
 name: jlink-mcp
 slug: jlink-mcp
 displayName: "Jlink-MCP 统一调试入口"
-version: "1.2.2"
+version: "1.3.0"
 description: "Unified J-Link MCP: one server, 16 tools. Use cmd_* for writes/flash/CPU control/core registers/DWARF static; hss_* for pure data reading (µs timestamps, kHz waveforms); jlink_route to auto-pick the channel from a plain-language task; rtt/sv for text logs & RTOS event analysis (need firmware instrumentation). Trigger on J-Link/Jlink, 烧录, 在线采样, 读波形, 高速采样, HSS, 电流环波形, CPU 控制, 内核寄存器, DWARF 地址, RTT, SystemView, 任务切换, FreeRTOS, OSEK, printf 日志, Jlink-MCP."
 agent_created: true
 ---
@@ -27,12 +27,14 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
 | 地址/结构体/DWARF/axf/栈回溯 | 静态解析（不碰硬件） | `cmd_dwarf` |
 | 任务切换/中断嵌套/CPU 占用/OS（OSEK/FreeRTOS） | RTOS 事件 | `sv`（**需固件插桩**） |
 | printf/日志/串口替代 | 文本日志 | `rtt`（**需固件插桩**） |
-| 逐拍二进制帧/观测器 cycle/打点抓取 | RTT 真读 | `rtt(action="capture", addr=0x..., channel=0, out=...)`（**需固件插桩 + 控制块地址**） |
+| 逐拍二进制帧/观测器 cycle/打点抓取 | RTT 真读 | `rtt(action="capture", addr=0x..., channel=0, out=..., speed=20000, fast=true)`（**需固件插桩 + 控制块地址**；默认 20MHz + fast 紧密轮询） |
+| 复位后写参数再抓数 / 一条龙 | 编排（分两次连接） | `jlink_route` 返回 `orchestrate` 的 `plan`：`cmd_*`(4MHz 写/复位) → `rtt`(20MHz 抓) → `it6721_output(false)` |
 | 指令级覆盖率/J-Trace | 外部工具（不在 MCP） | 需 ETM 引脚【待查证】 |
-| 自检/供电/会话 | 状态 | `jlink_status` |
+| 自检/供电/会话/频率档位表 | 状态 | `jlink_status`（`check=sessions` 暴露 `swd_speeds` 实测档位表） |
 
-- **互斥守卫**：Commander 会话 / HSS DLL / SystemView(CLI) 都独占探针，任一开着就拒绝另一个。
-- 只读数据**永远走 HSS**（R13 铁律：禁止单点 mem 读下高频结论）。
+- **互斥守卫**：Commander 会话 / HSS DLL / SystemView(CLI) / RTT capture 都独占探针，任一开着就拒绝另一个。
+- **读写分工（不可同一次连接混用）**：写/复位/烧录走 `cmd_*`；连续读走 HSS 或 RTT；Commander 写会复位 CPU，与 HSS/RTT 采样不能同会话共存。
+- 只读数据**永远走 HSS/RTT 连续采样**（R13 铁律：禁止单点 mem 读下高频结论）。
 
 ## 16 个工具（原 39 个去重压缩）
 `jlink_route`(自动路由) · `jlink_status` · `cmd_exec` · `cmd_session` · `cmd_flash` ·
@@ -51,7 +53,9 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
 - **无需**单独安装 `jlink-commander` / `jlink-live-monitor`：两者已并入 `scripts/_backend/`。
   解析顺序 = 环境变量（且目录真实存在）→ `_backend/<skill>/scripts` → 同级旧布局。
 - 第三方依赖由 `_backend/jlink-commander/vendor` 离线自举；HSS 只需系统 J-Link DLL。
-- 分享：拷整个 `jlink-mcp/` 给对方，配置 `examples/jlink-mcp.mcp.json` 改绝对路径后 Trust。
+- 分享：拷整个 `jlink-mcp/` 给对方，按 `examples/jlink-mcp.mcp.json` 注册后 Trust；
+  **运行时代码无用户名绝对路径依赖**（SEGGER 目录由 `ProgramFiles`/`ProgramFiles(x86)` 环境变量推导，仅缺失时回退）；
+  `_backend/*/tests/` 下的历史测试证据含本机路径，仅作留档、不参与运行。
 - 不要把它注册成与旧两个 server 同名；旧 server 用于回滚，同一时刻只用一条通道。
 
 ## 能力边界（R15——采用前必读，数字带出处）
@@ -67,6 +71,24 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
   - 通道：channel 0 是 terminal（64B 二进制帧如 g_kseg_last 也走这里），1+ 需固件 `SEGGER_RTT_ConfigUpBuffer`。
   - 实现见 `scripts/rtt_capture.py`（仅 stdlib + 系统 J-Link DLL，无第三方依赖，可独立 CLI 运行）。
   - 分享：整个 `jlink-mcp/` 目录拷给对方即可；DLL 由 `find_jlink_dll()` 自动定位（env `JLINK_DLL_PATH` 可覆盖）。
+  - **v1.3.0：默认 20MHz + `fast=true` 紧密轮询 + R10 boot 时序**（实测 2026-12-26，J-Link Ultra V7 / DLL V9.88 / 3s 抓数）：
+
+    | SWD 时钟 kHz | 吞吐 B/s | 320B clean 帧 | 解码率 | CLOSED 帧 | 判定 |
+    |---:|---:|---:|---:|---:|---|
+    | 1000 | 72485 | 0 | 0.0% | 0 | 太慢 |
+    | 2000 | 143947 | 434 | 32.2% | 349 | 撕裂 |
+    | 4000 | 283322 | 1764 | 66.4% | 1392 | 撕裂 |
+    | 8000 | 557129 | 4302 | 82.4% | 3426 | 可用 |
+    | 12000 | 825501 | 6877 | 88.9% | 5422 | 可用 |
+    | 16000 | 1076582 | 8893 | 88.1% | 6985 | 可用 |
+    | **20000** | **1385327** | **12309** | **94.8%** | **10056** | **默认最优** |
+    | 30000 | 1398417 | 1240 | 9.5% | 750 | 硬拐点崩溃 |
+    | 50000 | Connect 失败 | — | — | — | 不可用 |
+
+    - **根因订正**：瓶颈不是"帧同步"而是主机读速不足导致 RTT up-buffer 覆盖撕裂；提频 + `fast` 紧密轮询把主机读速拉过产帧率后撕裂基本消失（`valid320_hits ≈ clean_frames`，零伪锚）。
+    - **R10 boot 时序**：`connect(go=false)` 让 CPU halt 在复位向量（Regs 验证 PC=复位向量）→ `SetRTTAddr`（halted 态先设，跳过会 hang 的自动检测）→ `settle=1.8s` 等电源/预驱稳 → `Go` → 立刻 `RTT_CTRL_START`（<1ms，无 sleep）→ tight poll → `STOP`；**Go 后绝不 connect/halt**。
+    - **可配置**：`speed`(kHz) / `settle`(s) / `fast`(bool) 三个参数暴露给 `rtt(action="capture")`；`jlink_status(check=sessions)` 可查 `swd_speeds` 档位表。
+    - **FW 地址**：RTT 控制块地址按目标固件从 axf 符号 `_SEGGER_RTT` 取，不硬编码；本项目基线为 `0x200000ec`。
 - **SystemView**：本机有 `SystemView.exe` + CLI（UM08027 v4.10 §3.14：`-start/-stop/-save/-export`，TCP `localhost:19050` 控单实例）；
   固件插桩 SEGGER_SYSVIEW（ROM<2KB/RAM~600B/<1% @200MHz 10k events/s；时间戳 1 CPU cycle=5ns@200MHz）；
   支持 OSEK（经通用事件）、FreeRTOS V8–V11（V11 原生）。**当前固件无插桩→同样只 assess/guide/cli。**
