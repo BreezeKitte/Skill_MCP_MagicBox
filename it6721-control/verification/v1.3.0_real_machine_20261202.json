@@ -3,7 +3,7 @@
   "date": "2026-12-02",
   "time_utc8": "12:5x",
   "code_under_test": {
-    "path": "C:/Users/wyxd3/.workbuddy/skills/it6721-control/scripts/it6721_mcp.py",
+    "path": "<skill_root>/it6721-control/scripts/it6721_mcp.py",
     "version": "1.3.0",
     "note": "独立 Python 进程从磁盘加载 v1.3.0；当前 WorkBuddy 会话驻留的 MCP 进程仍是 v1.2.0，已绕开不参与"
   },

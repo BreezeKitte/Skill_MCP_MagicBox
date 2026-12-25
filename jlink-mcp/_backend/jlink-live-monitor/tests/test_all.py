@@ -7,6 +7,7 @@
 
 用法：python test_all.py
 产物：test_results.json（供 TEST_REPORT 引用）
+环境变量：JLINK_TEST_AXF 指向本地目标固件 .axf（分享时不含本机绝对路径，按需设置）。
 """
 import hashlib
 import importlib.util
@@ -21,13 +22,14 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CMD_ROOT = r"C:/Users/wyxd3/.workbuddy/skills/jlink-commander"
+# 相对本测试文件推导 skill 目录，杜绝本机绝对路径依赖（分享给他人可直接运行）
+SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+BACKEND = os.path.join(SKILL_ROOT, "_backend")
+CMD_ROOT = os.path.join(BACKEND, "jlink-commander")
 CMD_SCRIPTS = os.path.join(CMD_ROOT, "scripts")
-LM_ROOT = r"C:/Users/wyxd3/.workbuddy/skills/jlink-live-monitor"
+LM_ROOT = os.path.join(BACKEND, "jlink-live-monitor")
 LM_SCRIPTS = os.path.join(LM_ROOT, "scripts")
-AXF = (r"C:/Users/wyxd3/Documents/SW_Breeze/00_Breeze_WorkSpace/"
-       r"Breeze_NXP_S32K_Demo/Breeze_FOC_S32K144/build/gd3000_2sh/"
-       r"Breeze_FOC_S32K144.axf")
+AXF = os.environ.get("JLINK_TEST_AXF", "")
 
 RESULTS = {}
 

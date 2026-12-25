@@ -89,6 +89,7 @@ Agent 也可直接按下面决策表选，不必先调工具。两层都是同�
     - **R10 boot 时序**：`connect(go=false)` 让 CPU halt 在复位向量（Regs 验证 PC=复位向量）→ `SetRTTAddr`（halted 态先设，跳过会 hang 的自动检测）→ `settle=1.8s` 等电源/预驱稳 → `Go` → 立刻 `RTT_CTRL_START`（<1ms，无 sleep）→ tight poll → `STOP`；**Go 后绝不 connect/halt**。
     - **可配置**：`speed`(kHz) / `settle`(s) / `fast`(bool) 三个参数暴露给 `rtt(action="capture")`；`jlink_status(check=sessions)` 可查 `swd_speeds` 档位表。
     - **FW 地址**：RTT 控制块地址按目标固件从 axf 符号 `_SEGGER_RTT` 取，不硬编码；本项目基线为 `0x200000ec`。
+    - **⚠ 上游缓冲长抓撕裂边界（C137 工具铁律，2026-12-26 实测）**：`rtt(action="capture")` 的吞吐受**目标固件 RTT up-buffer 大小**硬约束，不是 SWD 时钟 alone 能解。本项目固件 `_acUpBuffer=4096B`（`0x200001a4`），产帧率 `5kHz×320B=1.6MB/s` vs 20MHz+fast 读速约 `1.518MB/s`（余量仅 ~5%）；4096B 环约 2.6ms 覆盖一圈，长抓遇 Windows 调度抖动即帧头错位（非 320 整数倍）并**永久失同步**。实测 20s 抓 30.37MB 仅前 876KB（约 0.67s 运行时间）可解码、后 26MB `valid320=0`。⇒ **短抓（≤3s）可放心用；长稳考核须换 HSS（DMA 真 NoHalt）或增大目标固件 up-buffer，禁拿 4096B 环 20s 长抓下长稳结论。** 换固件增大 up-buffer 属改固件→须 clean 重编 + 读回 hex sha + 重新验收。
 - **SystemView**：本机有 `SystemView.exe` + CLI（UM08027 v4.10 §3.14：`-start/-stop/-save/-export`，TCP `localhost:19050` 控单实例）；
   固件插桩 SEGGER_SYSVIEW（ROM<2KB/RAM~600B/<1% @200MHz 10k events/s；时间戳 1 CPU cycle=5ns@200MHz）；
   支持 OSEK（经通用事件）、FreeRTOS V8–V11（V11 原生）。**当前固件无插桩→同样只 assess/guide/cli。**

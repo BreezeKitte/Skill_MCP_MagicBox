@@ -69,7 +69,7 @@
     {
       "name": "jlink_dwarf_resolve",
       "ok": true,
-      "evidence": "s_foc.addr=536871780 (期望 0x20000364=536871780); {\"axf\": \"C:/Users/wyxd3/Documents/SW_Breeze/00_Breeze_WorkSpace/Breeze_NXP_S32K_Demo/Breeze_FOC_S32K144/build/gd3000_2sh/Breeze_FOC_S32K144.axf\", \"globals\": {\"s_foc\": {\"addr\": 536871780, \"type\": null}}, \"members\": {}}"
+      "evidence": "s_foc.addr=536871780 (期望 0x20000364=536871780); {\"axf\": \"<local_build>/Breeze_FOC_S32K144.axf\", \"globals\": {\"s_foc\": {\"addr\": 536871780, \"type\": null}}, \"members\": {}}"
     },
     {
       "name": "jlink_parse_struct（388 字节/真布局）",
